@@ -4,7 +4,10 @@
 import { paras } from "./prompts.js";
 import { countWords } from "./text.js";
 
-const attrs = (s) => Object.fromEntries([...s.matchAll(/([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map((m) => [m[1], m[2] ?? m[3]]));
+// A quote copied from the text can hold quotation marks of its own, so a value
+// only ends at a mark with another attribute, or nothing, after it.
+const ATTR = /([\w-]+)\s*=\s*(?:"((?:[^"]|"(?!\s*(?:\/?$|[\w-]+\s*=)))*)"|'((?:[^']|'(?!\s*(?:\/?$|[\w-]+\s*=)))*)')/g;
+const attrs = (s) => Object.fromEntries([...s.matchAll(ATTR)].map((m) => [m[1], m[2] ?? m[3]]));
 
 /** Everything between the first opening tag and the last closing one, or null. */
 export function inner(text, name) {

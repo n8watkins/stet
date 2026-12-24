@@ -60,7 +60,7 @@ export function makeChecks({ store, library, desk, say, settle = SETTLE }) {
     count();
     for (const projectId of new Set(batch.map((c) => c.projectId))) {
       const mine = batch.filter((c) => c.projectId === projectId);
-      for (const r of readersOf(projectId)) if (r.when === "change" && r.on !== false) read(r, { docId: mine.at(-1).docId, changes: mine });
+      for (const r of readersOf(projectId)) if (r.when === "change") read(r, { docId: mine.at(-1).docId, changes: mine });
       if (settings().map !== false) for (const id of new Set(mine.map((c) => c.docId))) if (library.doc(id)?.map?.length) updateMap(id);
     }
   }
@@ -209,5 +209,5 @@ export function makeChecks({ store, library, desk, say, settle = SETTLE }) {
     return lines.length;
   }
 
-  return { after, before, go, read, tidy, leave, raise, forget, fix, spots, drift, updateMap, readersOf };
+  return { after, before, arm, go, read, tidy, leave, raise, forget, fix, spots, drift, updateMap, readersOf };
 }

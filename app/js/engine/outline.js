@@ -1,7 +1,7 @@
 // The shape of a piece, read from the text itself: headings in a post or
 // chapter, scene headings in a script, scene breaks where there is neither.
 
-import { blocks, countWords, hash, tighten, wordsOf } from "./text.js";
+import { blocks, countWords, hash, tighten } from "./text.js";
 import { scenes } from "./fountain.js";
 
 const HEAD = /^ {0,3}(#{1,6})[ \t]+(.*?)[ \t]*#*$/;
@@ -9,8 +9,9 @@ const BREAK = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,}|#)[ \t
 
 const strip = (s) => s.replace(/[*_`]/g, "").trim();
 const opening = (text) => {
-  const w = wordsOf(text).slice(0, 7);
-  return w.length ? w.join(" ") + (countWords(text) > 7 ? "…" : "") : "Empty";
+  const w = strip(text).split(/\s+/).filter(Boolean);
+  if (!w.length) return "Empty";
+  return w.length > 7 ? `${w.slice(0, 7).join(" ").replace(/[,;:.]$/, "")}…` : w.join(" ");
 };
 
 /** [{ i, title, level, from, to, words, hash }], covering all the text in order. */

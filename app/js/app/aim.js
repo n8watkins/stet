@@ -15,6 +15,8 @@ const SCOPES = {
 const SCRIPT = { paragraph: "Speech or action", section: "Scene", piece: "Whole script" };
 export const scopeName = (scope, kind) => (kind === "script" && SCRIPT[scope]) || SCOPES[scope];
 
+export const isScope = (scope) => scope in SCOPES;
+
 /** A scope that takes in everything, so nothing is rewritten, only looked for. */
 export const isWide = (scope) => scope === "piece" || scope === "story";
 
@@ -54,6 +56,9 @@ export function spotAt(doc, sel, inline) {
   return { from: at, to: at };
 }
 
+/** With nothing written yet there is nothing to change, only something to write. */
+export const modeOf = (doc, draft) => (draft.mode === "change" && !doc.text.trim() ? "write" : draft.mode);
+
 /**
  * What a request in the form is about, as the text stands. Once something is
  * typed the place is pinned, so clicking about doesn't move it, but a pinned
@@ -61,7 +66,19 @@ export function spotAt(doc, sel, inline) {
  */
 export function aimOf(doc, draft, sel) {
   const from = draft.at ?? sel;
-  if (draft.mode === "write") return { scope: draft.inline ? "cursor" : "after", ...spotAt(doc, from, draft.inline) };
+  if (modeOf(doc, draft) === "write") return { scope: draft.inline ? "cursor" : "after", ...spotAt(doc, from, draft.inline) };
   if (draft.at?.scope === "selection") return draft.at;
   return aimAt(doc, from, draft.at?.scope ?? draft.scope);
+}
+
+/**
+ * A half-written request, pointed at another place. Selected words are taken
+ * as they are; a tap means the sentence, paragraph or section it landed in.
+ */
+export function aimAgain(doc, draft, sel) {
+  if (sel.from < sel.to) return { ...draft, docId: doc.id, scope: null, at: { scope: "selection", from: sel.from, to: sel.to } };
+  const was = draft.at?.scope ?? draft.scope;
+  if (isWide(was)) return draft;
+  const { scope, from, to } = aimOf(doc, { ...draft, scope: isScope(was) ? was : null, at: null }, sel);
+  return { ...draft, docId: doc.id, at: { scope, from, to } };
 }

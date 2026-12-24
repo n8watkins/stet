@@ -9,14 +9,20 @@ import { EMPTY_DRAFT, makeDesk } from "./desk.js";
 import { makeChecks } from "./checks.js";
 import { makeNotebook } from "./notebook.js";
 import { makeBoard } from "./board.js";
+import { makeLab } from "./lab.js";
 import { makeShelf } from "./shelf.js";
 
 export const START = {
   phase: "opening", saves: true, saving: "saved", stuck: "", trouble: "", ai: "waiting", can: {},
   projects: {}, docs: {}, rules: {}, entries: {}, edits: {}, findings: {}, readers: {}, shots: {}, settings: {},
   projectId: null, docId: null, view: "text", sheet: "change", sheetOpen: true, navOpen: false,
-  sel: { from: 0, to: 0 }, draft: EMPTY_DRAFT, showing: null, report: null, places: null, answer: null, found: null, learned: null,
+  sel: { from: 0, to: 0 }, draft: EMPTY_DRAFT, showing: null, report: null, places: null, answer: null, found: null, learned: null, lab: null,
   jobs: [], paused: null, unread: 0, toast: null,
+  // Small things about the page itself: which part of Context is open, the
+  // finding that was tapped, a place lit up, whether the form is being used,
+  // the project something is being brought into, a question to answer first,
+  // and whether the sheet lies over the text for want of room beside it.
+  part: "world", pointed: null, flash: null, aiming: false, into: null, asking: null, slow: false, phone: false,
 };
 
 /**
@@ -44,14 +50,24 @@ export function makeApp({ ai, say = () => {}, start = {}, wait, settle } = {}) {
     return r;
   }
 
+  /** Swap the whole text for another, as one step the writer can undo. */
+  function replace(docId, text) {
+    const was = library.doc(docId).text;
+    const changes = asChanges(was, text);
+    if (!changes.length) return;
+    if (onScreen(docId)) app.screen.apply(changes, null);
+    else library.setText(docId, text, changes);
+  }
+
   const desk = makeDesk({ store, library, ai, say, change, show: (edit) => app.screen?.show?.(edit) });
   const checks = makeChecks({ store, library, desk, say, settle });
   desk.after = checks.after;
   desk.before = checks.before;
   return Object.assign(app, {
-    library, desk, checks,
+    library, desk, checks, replace,
     notebook: makeNotebook({ store, library, desk }),
     board: makeBoard({ store, library, desk, say }),
+    lab: makeLab({ store, library, desk }),
     shelf: makeShelf({ store, library }),
   });
 }

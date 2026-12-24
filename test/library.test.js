@@ -90,7 +90,7 @@ test("versions keep the last twenty, and all that were named", async () => {
   await app.library.keepVersion("d", "Named", { named: true, text: "first" });
   for (let i = 0; i < 25; i++) {
     await app.library.keepVersion("d", "auto", { text: `text ${i}` });
-    await tick(1);
+    await tick(2);
   }
   await tick(5);
   const all = await app.library.versions("d");

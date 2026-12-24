@@ -1,7 +1,7 @@
 // What is known about where these models go wrong, with sources, and what
 // stet does about each. Figures are as the authors report them.
 
-export const CHECKED = "December 2026";
+export const AS_OF = "December 2026";
 
 export const LIMITS = [
   {
@@ -13,7 +13,7 @@ export const LIMITS = [
   },
   {
     title: "More context isn’t better context",
-    says: "All 18 models in one test answered better from the 300 or so words that mattered than from a long prompt with the same words buried in it. Text that is close to the subject but wrong, like an old draft, did the most harm.",
+    says: "All 18 models in one test answered better from a short prompt that held only what mattered than from a very long one with the same words buried in it. Adding text that was close to the subject but wrong, the way an old draft is, made them worse.",
     does: "A request carries the passage, the text on either side of it, and only the people, facts and rules that apply. You can see the list, and switch things off, before you send.",
     source: "Chroma, July 2025",
     url: "https://research.trychroma.com/context-rot",

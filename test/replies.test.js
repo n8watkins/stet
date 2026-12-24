@@ -158,3 +158,8 @@ test("prompts: a check after a change asks only about that change", () => {
   assert.ok(!checkPrompt({ marked: "[1] x", brief: "b" }).includes("just_changed"));
   assert.ok(findPrompt({ marked: "[1] x", idea: "i" }).includes("<idea>"));
 });
+
+test("a copied quote may hold quotation marks of its own", () => {
+  const w = readWorld(`<entry type="person"><name>Oda</name><fact p="4" quote="She said "not today" and shut the door">Shuts the door on him</fact><fact quote='it's late' p='5'>Goes to bed</fact></entry>`);
+  assert.deepEqual(w[0].facts.map((f) => [f.quote, f.p]), [['She said "not today" and shut the door', "4"], ["it's late", "5"]]);
+});

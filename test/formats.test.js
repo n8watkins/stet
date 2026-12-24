@@ -74,7 +74,7 @@ test("outline: headings, with the words before the first one", () => {
 
 test("outline: scene breaks when there are no headings, and one part when there is nothing", () => {
   const got = sections("Rain fell on the yard all day long.\n\n***\n\nMorning came.", "prose");
-  assert.deepEqual(got.map((x) => x.title), ["Rain fell on the yard all day…", "Morning came"]);
+  assert.deepEqual(got.map((x) => x.title), ["Rain fell on the yard all day…", "Morning came."]);
   assert.equal(sections("Just this.", "prose").length, 1);
   assert.equal(sections("", "prose").length, 1);
 });

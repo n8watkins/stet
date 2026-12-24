@@ -13,7 +13,7 @@ import { remarks } from "../engine/voice.js";
 import { fit } from "../engine/findings.js";
 import { makeQueue } from "../engine/jobs.js";
 import { explain, isOff } from "../platform/claude.js";
-import { aimOf, isWide } from "./aim.js";
+import { aimOf, isWide, modeOf } from "./aim.js";
 import { newId } from "./store.js";
 
 /** The most text to send in one reading, in characters. */
@@ -83,6 +83,13 @@ export function makeDesk({ store, library, ai, say, change, show = () => {} }) {
     return { doc, from, to, items, prompt: e.mode === "write" ? writePrompt(req, items) : editPrompt(req, items) };
   }
 
+  /** The words a request would send, for the writer to read. */
+  function exact(e) {
+    const doc = library.doc(e.docId);
+    if (e.mode !== "ask") return plan(e)?.prompt ?? "";
+    return askPrompt({ doc, ask: e.ask }, gather({ doc, from: e.from, to: e.to, ask: e.ask, use: e.use }, worldOf(doc)));
+  }
+
   const failed = (id, error) => {
     if (error.code === "replaced" || !S().edits[id]) return;
     library.put(`edits/${id}`, error.code === "cancelled" ? { status: "note", why: "" } : { status: "failed", why: explain(error) });
@@ -138,14 +145,13 @@ export function makeDesk({ store, library, ai, say, change, show = () => {} }) {
     const doc = library.doc(docId);
     const ask = draft.ask.trim();
     if (!doc || !ask) return null;
-    const blank = !doc.text.trim();
-    const mode = blank && draft.mode === "change" ? "write" : draft.mode;
-    const aim = aimOf(doc, { ...draft, mode }, sel);
+    const mode = modeOf(doc, draft);
+    const aim = aimOf(doc, draft, sel);
     if (mode === "ask") return question(doc, aim, ask, draft.use);
     if (mode === "change" && isWide(aim.scope)) return findPlaces(aim.scope, ask);
     const id = makeEdit(doc, {
       mode, from: aim.from, to: aim.to, ask, keep: draft.keep.trim(), touch: draft.touch, use: draft.use,
-      ...(mode === "write" ? { length: draft.length, inline: draft.inline && !blank } : {}),
+      ...(mode === "write" ? { length: draft.length, inline: draft.inline && Boolean(doc.text.trim()) } : {}),
     });
     store.set({ draft: { ...EMPTY_DRAFT, docId, mode: draft.mode, touch: draft.touch, length: draft.length }, report: null, showing: null });
     if (!asNote) send(id);
@@ -340,7 +346,7 @@ export function makeDesk({ store, library, ai, say, change, show = () => {} }) {
   };
 
   const api = {
-    queue, run, plan, send, submit, look, makeEdit, stop, again, drop, reopen, accept, acceptAll, undo, undone, readyIn,
+    queue, run, plan, exact, send, submit, look, makeEdit, stop, again, drop, reopen, accept, acceptAll, undo, undone, readyIn,
     findPlaces, sendPlaces, dropPlaces, dropAnswer, projectOf, worldOf, rulesOf, factsFor,
     /** The paragraph around a place, or the place itself. */
     blockOf: (doc, spot) => blocks(doc.text, doc.kind).find((b) => spot.from >= b.from && spot.from <= b.to) ?? spot,
