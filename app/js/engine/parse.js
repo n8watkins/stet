@@ -25,19 +25,26 @@ export function each(text, name) {
 }
 
 const field = (body, name) => clean(each(body, name)[0]?.body ?? "");
-const clean = (s) => s.replace(/\s+/g, " ").trim();
+const SIGNS = { lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'", amp: "&" };
+const plainSigns = (s) => s.replace(/&(lt|gt|quot|#39|apos|amp);/g, (_, n) => SIGNS[n]);
+const clean = (s) => plainSigns(s).replace(/\s+/g, " ").trim();
 const names = (s) => s.split(/\s*[;,]\s*/).map((x) => x.trim()).filter((x) => x && !/^(?:none|n\/a|-)$/i.test(x));
 
 /** Tidy a returned passage without touching what the writer would see as text. */
 function body(s, was) {
-  let t = s.replace(/^[ \t]*\r?\n/, "").replace(/\r?\n[ \t]*$/, "").replace(/\r\n/g, "\n");
-  const fence = /^```[^\n]*\n([\s\S]*?)\n```$/.exec(t.trim());
-  if (fence && !was.includes("```")) t = fence[1];
-  if (/&(?:amp|lt|gt|quot|#39);/.test(t) && !/&(?:amp|lt|gt|quot|#39);/.test(was)) {
-    t = t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
-  }
-  return t.trim();
+  let t = s.replace(/\r\n/g, "\n").trim();
+  // A whole answer wrapped as a block of Markdown. Any other block of code was asked for.
+  const fence = /^```(?:markdown|md|text|fountain)[ \t]*\n([\s\S]*?)\n```$/i.exec(t);
+  if (fence && !was.includes("```")) t = fence[1].trim();
+  if (!/&(?:amp|lt|gt|quot|#39|apos);/.test(was)) t = t.split(/(```[\s\S]*?```|`[^`\n]+`)/).map((x, i) => (i % 2 ? x : plainSigns(x))).join("");
+  // An item inside a list keeps the space that puts it there.
+  return t && /^[ \t]*/.exec(was)[0] + t;
 }
+
+const FORM = /<\/?(?:replacement|para|add)\b/;
+const count = (s, re) => s.match(re)?.length ?? 0;
+/** Whether every <name> in a reply is closed once, so there's no doubt what is meant. */
+const paired = (s, name) => count(s, new RegExp(`<${name}(?:\\s[^>]*)?(?<!/)>`, "g")) === count(s, new RegExp(`</${name}>`, "g"));
 
 /**
  * The new text of a passage from an edit reply.
@@ -46,21 +53,29 @@ function body(s, was) {
 export function readEdit(reply, { text, from, to, kind }) {
   const note = noteAfter(reply, ["replacement", "para", "add"]);
   const was = text.slice(from, to);
-  const whole = inner(reply, "replacement");
-  if (whole !== null) {
+  // Whichever form comes first is the one that was used. Writing about these
+  // very tags is allowed to hold them; otherwise a stray one means trouble.
+  const form = /<(replacement|para|add)\b/.exec(reply)?.[1];
+  const about = FORM.test(was);
+  if (form === "replacement") {
+    const whole = inner(reply, "replacement");
+    if (whole === null || (!about && FORM.test(whole))) return null;
     const after = body(whole, was);
     return after || !was ? { after, note } : null;
   }
-  if (/<(?:replacement|para|add)\b/.test(reply) && !/<\/(?:para|add)>/.test(reply) && !/<para[^>]*\/>/.test(reply)) return null;
+  if (!about && !(paired(reply, "para") && paired(reply, "add"))) return null;
   const got = each(reply, "para");
   const adds = each(reply, "add");
   // Only a note: Claude chose to leave the passage alone and says why.
   if (!got.length && !adds.length) return note ? { after: was, note } : null;
+  if (!about && [...got, ...adds].some((g) => FORM.test(g.body))) return null;
+  if (new Set(got.map((g) => g.attrs.id)).size < got.length) return null;
   const list = paras(text, from, to, kind);
   const known = new Set(list.map((p) => String(p.id)));
   if (got.some((g) => !known.has(g.attrs.id)) || adds.some((a) => !known.has(a.attrs.after) && a.attrs.after !== "0")) return null;
 
-  const next = new Map(got.map((g) => [g.attrs.id, body(g.body, was)]));
+  const own = new Map(list.map((p) => [String(p.id), p.text]));
+  const next = new Map(got.map((g) => [g.attrs.id, body(g.body, own.get(g.attrs.id))]));
   const following = /^[ \t]*\n\s*(?=\S)/.exec(text.slice(to))?.[0].match(/\n/g)?.join("");
   const gap = (i) => (i + 1 < list.length ? text.slice(list[i].to, list[i + 1].from) : (following ?? "\n\n"));
   let after = "";
@@ -68,7 +83,7 @@ export function readEdit(reply, { text, from, to, kind }) {
     if (s) after += (after ? before : "") + s;
   };
   const extra = (id, before) => {
-    for (const a of adds) if (a.attrs.after === id) put(body(a.body, was), before);
+    for (const a of adds) if (a.attrs.after === id) put(body(a.body, own.get(id) ?? ""), before);
   };
   extra("0", "\n\n");
   list.forEach((p, i) => {
@@ -80,7 +95,7 @@ export function readEdit(reply, { text, from, to, kind }) {
 
 export function readNew(reply) {
   const s = inner(reply, "new");
-  if (s === null || !s.trim()) return null;
+  if (s === null || !s.trim() || /<\/?new\b/.test(s)) return null;
   return { after: body(s, ""), note: noteAfter(reply, ["new"]) };
 }
 

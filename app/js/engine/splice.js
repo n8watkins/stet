@@ -17,11 +17,13 @@ export function locate(text, { from, to, before, anchor = "" }) {
     const at = anchor.length > 3 ? only(text, anchor) : -1;
     return at < 0 ? null : { from: at + anchor.length, to: at + anchor.length };
   }
-  const first = only(text, before);
-  if (first >= 0) return { from: first, to: first + before.length };
-  // The same words stand in more than one place, so go by what led up to them.
-  const led = anchor ? only(text, anchor + before) : -1;
-  return led < 0 ? null : { from: led + anchor.length, to: led + anchor.length + before.length };
+  // Somewhere else, the same words may be other words. They have to follow what
+  // they followed before, or be too long to turn up twice by chance.
+  const led = anchor.slice(-24);
+  const at = led.trim() ? only(text, led + before) : -1;
+  if (at >= 0) return { from: at + led.length, to: at + led.length + before.length };
+  const long = before.length >= 80 ? only(text, before) : -1;
+  return long < 0 ? null : { from: long, to: long + before.length };
 }
 
 /** Where a string stands, if it stands there once and nowhere else. */
@@ -122,6 +124,19 @@ export function smallestChange(a, b) {
   let end = 0;
   while (end < max - from && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
   return { from, to: a.length - end, insert: b.slice(from, b.length - end) };
+}
+
+/**
+ * Two texts that each changed the same older one, put together, or null if
+ * they changed the same place. Only for whole stretches that don't touch.
+ */
+export function joined(base, a, b) {
+  const x = smallestChange(base, a);
+  const y = smallestChange(base, b);
+  if (!x || !y) return { text: x ? a : b };
+  const [first, last] = x.from <= y.from ? [x, y] : [y, x];
+  if (first.to >= last.from) return null;
+  return { text: base.slice(0, first.from) + first.insert + base.slice(first.to, last.from) + last.insert + base.slice(last.to) };
 }
 
 /** The words just before a spot, to find it again by. */

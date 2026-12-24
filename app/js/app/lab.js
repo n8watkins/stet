@@ -26,7 +26,7 @@ export function makeLab({ store, library, desk }) {
 
     const go = async (side, prompt, read) => {
       const start = Date.now();
-      const r = await desk.run({ kind: "lab", label: ask, rank: 3, key: `lab:${side}`, about: { lab: id }, prompt, fresh: true });
+      const r = await desk.run({ kind: "lab", label: ask, rank: 3, key: `lab:${side}`, about: { lab: id }, prompt });
       const got = r.ok ? read(r.value) : null;
       if (!got) return mine(id, () => ({ [side]: { state: "failed", why: explain(r.ok ? { code: "unreadable" } : r.error) } }));
       mine(id, () => ({ [side]: { state: "done", sent: countWords(prompt), wrote: countWords(r.value), seconds: Math.round((Date.now() - start) / 1000), ...got } }));

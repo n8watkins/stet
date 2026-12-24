@@ -1,8 +1,7 @@
 // Projects and the documents in them: making, opening, ordering, throwing away.
 
-import { bytes } from "../engine/text.js";
 import { cleanImport, guessKind, namesChapter, splitChapters, takeTitle } from "../engine/markdown.js";
-import { MOST_BYTES } from "./library.js";
+import { MOST_BYTES, weigh } from "./library.js";
 import { SAMPLE } from "./sample.js";
 
 const byOrder = (a, b) => (a.order ?? 0) - (b.order ?? 0) || (a.made ?? 0) - (b.made ?? 0);
@@ -28,7 +27,7 @@ export function readIn(raw, name = "", { split = true } = {}) {
   return [{ title: got.title || named, kind, text: got.text }];
 }
 
-export const tooLong = (text) => bytes(text) > MOST_BYTES;
+export const tooLong = (text) => weigh(text) > MOST_BYTES - 5000;
 
 export function makeShelf({ store, library }) {
   const S = store.get;

@@ -10,7 +10,7 @@ import { askPrompt, editPrompt, findPrompt, label, writePrompt } from "../engine
 import { readEdit, readNew, readPlaces } from "../engine/parse.js";
 import { newBreaks, readCheck, rulesFor } from "../engine/rules.js";
 import { remarks } from "../engine/voice.js";
-import { fit } from "../engine/findings.js";
+import { fit, resolve } from "../engine/findings.js";
 import { makeQueue } from "../engine/jobs.js";
 import { explain, isOff } from "../platform/claude.js";
 import { aimOf, isWide, modeOf } from "./aim.js";
@@ -295,12 +295,22 @@ export function makeDesk({ store, library, ai, say, change, show = () => {} }) {
       store.set({ places: QUIET.has(error.code) ? null : { ...about, state: "failed", why: explain(error), list: [] } });
       return;
     }
-    const list = got.map((p) => {
-      const b = at.get(p.p);
+    const list = [];
+    for (const p of got) {
+      // Its quote says which paragraph is meant. If the words aren't in the
+      // text, show the paragraph's own and leave it to the writer.
+      const hit = p.quote ? resolve(p, read, at) : null;
+      const b = (hit && [...at.values()].find((x) => x.docId === hit.docId && hit.from >= x.from && hit.from <= x.to)) ?? at.get(p.p);
       const doc = read.find((d) => d.id === b.docId);
       const from = p.gap ? b.to : b.from;
-      return { ...p, id: newId(), docId: b.docId, from, to: b.to, before: doc.text.slice(from, b.to), anchor: anchorAt(doc.text, from), on: p.sure };
-    });
+      const had = list.find((x) => x.docId === b.docId && x.from === from && x.to === b.to);
+      if (had) {
+        had.change += ` ${p.change}`;
+        continue;
+      }
+      const sure = p.sure && (p.gap || Boolean(hit));
+      list.push({ ...p, sure, quote: hit?.quote ?? "", id: newId(), docId: b.docId, from, to: b.to, before: doc.text.slice(from, b.to), anchor: anchorAt(doc.text, from), on: sure });
+    }
     store.set((s) => ({ places: { ...about, state: "ready", list }, draft: s.draft.ask.trim() === idea ? { ...s.draft, ask: "", at: null } : s.draft }));
   }
 

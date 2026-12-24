@@ -3,8 +3,10 @@
 
 const LIST = /^ {0,3}(?:[-*+•]|\d{1,3}[.)])[ \t]+/;
 const HEAD = /^ {0,3}#{1,6}[ \t]/;
-const BREAK = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,}|#)[ \t]*$/;
-const TITLES = /(?:^|[\s("“'‘])(?:Mr|Mrs|Ms|Mx|Dr|Prof|Sr|Jr|St|Rev|Gen|Col|Lt|Sgt|Capt|No|Fig|Vol|vs)\.\s*$/;
+export const BREAK = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,}|#)[ \t]*$/;
+const FENCE = /^[ \t]*(`{3,}|~{3,})/;
+const TITLES = /(?:^|[\s("“'‘])(?:Mr|Mrs|Ms|Mx|Dr|Prof|Sr|Jr|St|Rev|Gen|Col|Lt|Sgt|Capt|vs)\.\s*$/;
+const NUMBERED = /(?:^|[\s("“'‘])(?:No|Fig|Vol)\.\s*$/;
 const ABBR = /(?:\betc|\be\.g|\bi\.e|\ba\.m|\bp\.m|\bapprox|\bInc|\bLtd|\bCo|\bU\.S|\bU\.K)\.\s*$/;
 
 /** Every line with its place. `to` leaves out the newline. */
@@ -20,9 +22,26 @@ export function lines(text) {
   }
 }
 
+/** Blocks of code between ``` marks, as ranges. One that never closes isn't one. */
+export function fences(text) {
+  if (!/^[ \t]*(?:```|~~~)/m.test(text)) return [];
+  const out = [];
+  const all = lines(text);
+  for (let i = 0; i < all.length; i++) {
+    const mark = FENCE.exec(all[i].text)?.[1];
+    if (!mark) continue;
+    const end = all.findIndex((l, j) => j > i && l.text.trim().startsWith(mark) && !l.text.trim().replaceAll(mark[0], ""));
+    if (end < 0) continue;
+    out.push({ from: all[i].from, to: all[end].to });
+    i = end;
+  }
+  return out;
+}
+
 /**
  * Paragraphs, the unit people and Claude point at: runs of lines with text in
- * them. In prose, a heading, a list item and a scene break each stand alone.
+ * them. In prose, a heading, a list item, a scene break and a block of code
+ * each stand alone.
  * In a script, a cue and its dialogue stay together.
  */
 export function blocks(text, kind = "prose") {
@@ -30,7 +49,15 @@ export function blocks(text, kind = "prose") {
   const out = [];
   let cur = null;
   let closed = false;
+  const code = script ? [] : fences(text);
   for (const line of lines(text)) {
+    const inside = code.find((c) => line.from >= c.from && line.to <= c.to);
+    if (inside) {
+      if (line.from === inside.from) out.push({ i: out.length, from: inside.from, to: inside.to, text: "" });
+      cur = null;
+      closed = true;
+      continue;
+    }
     // In Fountain, a line of two spaces is a kept gap inside a speech.
     if (script ? /^[ \t]?$/.test(line.text) : !line.text.trim()) {
       cur = null;
@@ -69,6 +96,19 @@ function rawSentences(text) {
   return text.match(/[^.!?\n]*(?:[.!?]+["”’')\]]*|\n+|$)\s*/g)?.filter(Boolean) ?? [];
 }
 
+const CODE = /```[\s\S]*?```|`[^`\n]+`/g;
+const TARGET = /(?<=\])\((?:[^()\s]|\([^()\s]*\))*(?:[ \t]+"[^"\n]*")?\)/g;
+
+/** The same text at the same length, with code and link addresses blanked out. */
+export const wordsOnly = (text, put = " ") => text.replace(CODE, (m) => put.repeat(m.length)).replace(TARGET, (m) => put.repeat(m.length));
+
+/**
+ * A copy for finding where sentences end. Marks that close after a full stop,
+ * like the stars in **this.** or a footnote, are moved in front of it.
+ */
+const forEnds = (text) =>
+  wordsOnly(text, "x").replace(/([.!?…]+["”’')\]]*)((?:\[\^[^\]\s]+\]|[*_]{1,3})+)(?=\s|$)/g, (_, stop, marks) => "x".repeat(marks.length) + stop);
+
 /** Sentences with offsets. Spaces between them belong to neither. */
 export function sentences(text, base = 0) {
   const out = [];
@@ -80,7 +120,9 @@ export function sentences(text, base = 0) {
     const body = raw.trim();
     if (body) out.push({ from: base + from + lead, to: base + from + lead + body.length, text: body });
   };
-  const parts = rawSentences(text);
+  const parts = [];
+  let cut = 0;
+  for (const s of rawSentences(forEnds(text))) parts.push(text.slice(cut, (cut += s.length)));
   parts.forEach((part, i) => {
     if (!open) openAt = at;
     open += part;
@@ -88,8 +130,9 @@ export function sentences(text, base = 0) {
     const next = parts[i + 1];
     const goesOn = next !== undefined && !/\n\s*$/.test(open) &&
       (TITLES.test(open) ||
+        (NUMBERED.test(open) && /^\s*\d/.test(next)) ||
         (ABBR.test(open) && /^\s*[\p{Ll}\d(]/u.test(next)) ||
-        (/["”’'»」]\s*$/.test(open) && /^\s*\p{Ll}/u.test(next)));
+        (/["”’'»」*_]\s*$/.test(open) && /^\s*\p{Ll}/u.test(next)));
     if (!goesOn) {
       push(open, openAt);
       open = "";
@@ -99,10 +142,10 @@ export function sentences(text, base = 0) {
   return out;
 }
 
-const WORD = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|[\p{L}\p{N}]+(?:['’.-][\p{L}\p{N}]+)*/gu;
+const WORD = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:['’.-][\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*/gu;
 
 export function countWords(text) {
-  return text.match(WORD)?.length ?? 0;
+  return (text.includes("](") ? text.replace(TARGET, " ") : text).match(WORD)?.length ?? 0;
 }
 
 export function wordsOf(text) {
@@ -136,7 +179,7 @@ export function bytes(text) {
 
 // ---- finding a quote -------------------------------------------------------
 
-const SAME = { "“": '"', "”": '"', "„": '"', "«": '"', "»": '"', "‘": "'", "’": "'", "`": "", "*": "", "_": "", "\\": "", "–": "-", "—": "-", "‑": "-", "…": "..." };
+const SAME = { '"': "'", "“": "'", "”": "'", "„": "'", "«": "'", "»": "'", "‘": "'", "’": "'", "`": "", "*": "", "_": "", "\\": "", "–": "-", "—": "-", "‑": "-", "…": "..." };
 
 function squash(text) {
   let out = "";
@@ -149,7 +192,8 @@ function squash(text) {
       continue;
     }
     const put = ch in SAME ? SAME[ch] : ch;
-    if (!put) continue;
+    // Two hyphens typed for a dash count as one.
+    if (!put || (put === "-" && !gap && out.endsWith("-"))) continue;
     if (gap) {
       out += " ";
       at.push(i - 1);
@@ -195,8 +239,8 @@ export function findQuote(text, quote, near = 0) {
   if (direct >= 0) return { from: direct, to: direct + want.length, exact: true };
 
   const hay = squashed(text);
-  const pieces = squash(want).out
-    .replace(/^["']+|["']+$/g, "")
+  const pieces = squash(want.replace(/\[\s*(?:\.{3}|…)\s*\]/g, "...")).out
+    .replace(/^'+|'+$/g, "")
     .split(/\s*\.{3}\s*/)
     .map((p) => p.trim())
     .filter((p) => p.length > 1);

@@ -93,7 +93,7 @@ function Shot({ s, n, scene, known, busy }) {
   const [more, setMore] = useState(false);
   const [asking, setAsking] = useState(false);
   const [ask, setAsk] = useState("");
-  const keep = (patch) => app.library.put(`shots/${s.id}`, patch);
+  const keep = (patch) => app.board.keep(s.id, patch);
   const stale = app.board.stale(s, scene, known);
   const cell = (key, label, placeholder, rest = {}) => html`<${Inline} area value=${String(s[key] ?? "")} onSave=${(v) => keep({ [key]: v })} label=${label} placeholder=${placeholder} ...${rest} />`;
   const change = async (e) => {

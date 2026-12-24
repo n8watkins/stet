@@ -7,6 +7,7 @@ import { defaultKeymap, history, historyKeymap, invertedEffects, isolateHistory 
 import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
 import { readScript } from "../engine/fountain.js";
 import { smallestChange } from "../engine/splice.js";
+import { fences } from "../engine/text.js";
 import { cleanImport } from "../engine/markdown.js";
 import { htmlToText } from "./paste.js";
 
@@ -87,6 +88,12 @@ function spansIn(s, script) {
   return out;
 }
 
+function remember(view) {
+  const { from, to } = view.state.selection.main;
+  copied = view.state.sliceDoc(from, to);
+  return false;
+}
+
 function closing(s, c, n, from, to) {
   if (from >= to || /\s/.test(s[from])) return -1;
   for (let i = from + 1; i + n <= to; i++) {
@@ -107,11 +114,22 @@ const isBlank = (doc, n) => n < 1 || n > doc.lines || !doc.line(n).text.trim();
 /** A blank line that only parts two paragraphs, not an empty paragraph of its own. */
 const isGap = (doc, l) => !l.text.trim() && l.number < doc.lines && (!isBlank(doc, l.number - 1) || !isBlank(doc, l.number + 1));
 
+/** Where the blocks of code are, worked out once for each state of the text. */
+const codeOf = new WeakMap();
+function codeIn(doc) {
+  if (!codeOf.has(doc)) codeOf.set(doc, fences(doc.toString()));
+  return codeOf.get(doc);
+}
+
+/** What was last copied from the page, so that pasting it back changes nothing. */
+let copied = "";
+
 function drawLooks(view, script) {
   const { doc, selection } = view.state;
   const out = [];
   const touched = (from, to) => view.hasFocus && selection.ranges.some((r) => r.from <= to && r.to >= from);
   const types = script ? typesOf(doc) : null;
+  const code = script ? [] : codeIn(doc);
   const spans = (l, base) => {
     for (const s of spansIn(l.text.slice(base), script)) {
       const from = l.from + base + s.from;
@@ -130,6 +148,10 @@ function drawLooks(view, script) {
         const type = types[l.number - 1]?.type ?? "action";
         out.push(line(`cm-s cm-s-${type}`).range(l.from));
         if (l.length) spans(l, 0);
+        continue;
+      }
+      if (code.some((c) => l.from >= c.from && l.to <= c.to)) {
+        out.push(line("cm-block").range(l.from));
         continue;
       }
       if (!l.text.trim()) {
@@ -443,13 +465,16 @@ export function makeEditor({ on, locksOf }) {
         const el = event.target.closest?.("[data-edit],[data-finding]");
         if (el && view.state.selection.main.empty) on.tap(el.dataset);
       },
+      copy: (_, v) => remember(v),
+      cut: (_, v) => remember(v),
       paste(event, v) {
         const html = event.clipboardData?.getData("text/html");
         const plain = event.clipboardData?.getData("text/plain") ?? "";
         if (kind === "script") return false;
-        const rich = html ? htmlToText(html) : "";
+        const ours = copied && plain.replace(/\r\n/g, "\n") === copied;
+        const rich = html && !ours ? htmlToText(html) : "";
         if (!rich && !plain.includes("\n")) return false;
-        const text = cleanImport(rich || plain, kind);
+        const text = ours ? copied : cleanImport(rich || plain, kind);
         if (!text) return false;
         event.preventDefault();
         const gap = inGap(v.state);

@@ -59,11 +59,22 @@ export function makeBoard({ store, library, desk, say }) {
     return got.length;
   }
 
+  /**
+   * Save a change to a shot. New people or a new place bring other looks with
+   * them, which doesn't make the shot out of date.
+   */
+  function keep(id, patch) {
+    const shot = S().shots[id];
+    const known = look(shot.projectId);
+    const fresh = ("who" in patch || "where" in patch) && !("lookKey" in patch) && shot.lookKey === lookKey(shot, known);
+    library.put(`shots/${id}`, { ...patch, ...(fresh && { lookKey: lookKey({ ...shot, ...patch }, known) }) });
+  }
+
   /** Change one shot. The rest of the board isn't sent and can't move. */
   async function change(id, ask) {
     const shot = S().shots[id];
     const facts = desk.factsFor(shot.projectId, [...(shot.who ?? []), shot.where, ask].join("\n"));
-    const r = await desk.run({ kind: "shot", label: ask, rank: 9, key: `shot:${id}`, about: { shot: id }, prompt: shotPrompt({ shot: { ...shot, who: (shot.who ?? []).join("; ") }, ask, facts }), fresh: true });
+    const r = await desk.run({ kind: "shot", label: ask, rank: 9, key: `shot:${id}`, about: { shot: id }, prompt: shotPrompt({ shot: { ...shot, who: (shot.who ?? []).join("; ") }, ask, facts }) });
     const got = r.ok ? readShotChange(r.value) : null;
     if (!got) {
       const error = r.ok ? { code: "unreadable" } : r.error;
@@ -71,8 +82,8 @@ export function makeBoard({ store, library, desk, say }) {
       return null;
     }
     if (!S().shots[id]) return null;
-    const was = Object.fromEntries(Object.keys(got).map((k) => [k, S().shots[id][k] ?? ""]));
-    library.put(`shots/${id}`, got);
+    const was = Object.fromEntries([...Object.keys(got), "lookKey"].map((k) => [k, S().shots[id][k] ?? ""]));
+    keep(id, got);
     return was;
   }
 
@@ -92,5 +103,5 @@ export function makeBoard({ store, library, desk, say }) {
     return library.add("shots", { projectId: doc.projectId, docId, scene: scene.key, sceneHash: scene.hash, order, picture_id: "", ...s, lookKey: lookKey(s, look(doc.projectId)) });
   }
 
-  return { look, scenesOf, draw, change, stale, stands, add };
+  return { look, scenesOf, draw, change, keep, stale, stands, add };
 }

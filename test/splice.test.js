@@ -16,9 +16,11 @@ test("only the passage changes; everything around it is byte for byte the same",
 
 test("a passage that moved is followed, if there is only one of it", () => {
   const moved = "New first line.\n\n" + TEXT;
-  const r = applyEdit(moved, { ...at("Two changes here."), after: "Two moves." });
+  const r = applyEdit(moved, { ...at("Two changes here."), anchor: "One stays.\n\n", after: "Two moves." });
   assert.equal(r.ok, true);
   assert.ok(r.text.startsWith("New first line.\n\nOne stays.\n\nTwo moves.\n\nThree"));
+  // The same short words after something else may be other words.
+  assert.equal(locate("One went.\n\nTwo changes here.", { ...at("Two changes here."), anchor: "One stays.\n\n" }), null);
 });
 
 test("a passage that changed since is refused", () => {

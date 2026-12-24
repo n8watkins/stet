@@ -26,6 +26,11 @@ function wrapDb(db) {
   return {
     kind: "claude",
     watch: (name, next, fail, field, value) => query(name, field, value).onSnapshot((s) => next(rows(s), { fresh: !s.metadata.fromCache }), fail),
+    get: async (path) => {
+      const snap = await db.doc(path).get();
+      const body = snap.data();
+      return body ? { id: snap.id, ...body } : null;
+    },
     set: (path, body) => db.doc(path).set(body),
     update: (path, patch) => db.doc(path).update(patch),
     remove: (path) => db.doc(path).delete(),
@@ -39,12 +44,12 @@ function wrapAi(sample) {
   const look = () => (limits ??= sample.limits().catch(() => ({})));
   return {
     /** Ask once. Resolves with the reply, or rejects with { code, message }. */
-    async ask(prompt, { signal, onText, fresh = false, strong = false } = {}) {
+    async ask(prompt, { signal, onText, strong = false } = {}) {
       const { maxPromptBytes = 262144, modelTiers } = await look();
       if (bytes(prompt) > maxPromptBytes) throw { code: "prompt_too_large", message: "" };
-      const opts = { signal };
+      // Every request is one the writer made just now, so an answer from a minute ago won't do.
+      const opts = { signal, cache: false };
       if (onText) opts.onText = ({ text }) => onText(text);
-      if (fresh) opts.cache = false;
       if (strong) opts.modelTier = "complex";
       else if (modelTiers?.includes("inherit")) opts.modelTier = "inherit";
       const { text, truncated } = await sample(prompt, opts);
@@ -82,6 +87,8 @@ export function explain(error) {
       return "Claude sent nothing back. Try asking for less at once.";
     case "unreadable":
       return "The answer came back in a form that couldn’t be used safely, so nothing was changed. Try again.";
+    case "too_much":
+      return "That’s too long for one change. Pick a smaller part.";
     case "moved":
       return "This passage has changed since you asked, so there’s nowhere to put the answer.";
     default:

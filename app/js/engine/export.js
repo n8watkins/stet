@@ -6,14 +6,17 @@ import { toPlain } from "./markdown.js";
 
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+const ITEM = /^([ \t]*)(?:[-*+•]|(\d{1,3})[.)])\s+([\s\S]*)$/;
+
 /** Inline Markdown to HTML. Everything is escaped first; only our own tags come back. */
 function inline(s) {
   const held = [];
   const hold = (html) => `\u0000${held.push(html) - 1}\u0000`;
   let t = s.replace(/`([^`\n]+)`/g, (_, c) => hold(`<code>${esc(c)}</code>`));
-  t = t.replace(/!?\[([^\]\n]*)\]\(\s*<?(https?:\/\/[^\s)>]+|mailto:[^\s)>]+)>?(?:\s+"[^"]*")?\s*\)/g, (_, words, url) => hold(`<a href="${esc(url)}">${marks(esc(words))}</a>`));
+  t = t.replace(/\\([\\`*_{}[\]()#+\-.!~|<>])/g, (_, c) => hold(esc(c)));
+  t = t.replace(/!?\[([^\]\n]*)\]\(\s*<?((?:https?:\/\/|mailto:)(?:[^\s()<>]|\([^\s()]*\))+)>?(?:\s+"[^"]*")?\s*\)/g, (_, words, url) => hold(`<a href="${esc(url)}">${marks(esc(words))}</a>`));
   t = marks(esc(t));
-  for (let i = 0; i < 3 && /\u0000/.test(t); i++) t = t.replace(/\u0000(\d+)\u0000/g, (_, n) => held[+n]);
+  for (let i = 0; i < 4 && /\u0000/.test(t); i++) t = t.replace(/\u0000(\d+)\u0000/g, (_, n) => held[+n]);
   return t.replace(/\n/g, "<br>");
 }
 const marks = (t) =>
@@ -26,29 +29,42 @@ const marks = (t) =>
 /** Markdown to simple HTML for pasting. */
 export function toHtml(text) {
   const out = [];
-  let open = "";
-  const list = (tag) => {
-    if (open === tag) return;
-    if (open) out.push(`</${open}>`);
-    if (tag) out.push(`<${tag}>`);
-    open = tag;
+  const open = [];
+  const shut = () => out.push(`</li>\n</${open.pop().tag}>`);
+  const item = (line) => {
+    const m = ITEM.exec(line);
+    const depth = m[1].replace(/\t/g, "    ").length;
+    const tag = m[2] ? "ol" : "ul";
+    while (open.length && (depth < open.at(-1).depth || (depth < open.at(-1).depth + 2 && tag !== open.at(-1).tag))) shut();
+    if (!open.length || depth > open.at(-1).depth + 1) {
+      out.push(`<${tag}${m[2] && +m[2] !== 1 ? ` start="${+m[2]}"` : ""}>`);
+      open.push({ tag, depth });
+    } else out.push("</li>");
+    out.push(`<li>${inline(m[3])}`);
   };
   for (const { text: b } of blocks(text, "post")) {
-    const head = /^(#{1,6})\s+(.*?)\s*#*$/.exec(b);
-    const item = /^\s*(?:[-*+]|(\d+)[.)])\s+([\s\S]*)$/.exec(b);
-    if (item && !/^\s*(?:[-*_]\s*){3,}$/.test(b)) {
-      list(item[1] ? "ol" : "ul");
-      out.push(`<li>${inline(item[2].replace(/\n\s+/g, " "))}</li>`);
+    const rule = /^\s*(?:[-*_]\s*){3,}$/.test(b);
+    if (ITEM.test(b) && !rule) {
+      // An item can carry deeper ones, and lines that belong to it.
+      const list = [];
+      for (const l of b.split("\n")) {
+        if (ITEM.test(l)) list.push(l);
+        else list[list.length - 1] += ` ${l.trim()}`;
+      }
+      list.forEach(item);
       continue;
     }
-    list("");
-    if (head) out.push(`<h${head[1].length}>${inline(head[2])}</h${head[1].length}>`);
-    else if (/^\s*(?:[-*_]\s*){3,}$/.test(b)) out.push("<hr>");
+    while (open.length) shut();
+    const head = /^\s*(#{1,6})\s+(.*?)\s*#*$/.exec(b);
+    const code = /^[ \t]*(`{3,}|~{3,})[^\n]*\n([\s\S]*?)\n?[ \t]*\1[`~]*[ \t]*$/.exec(b);
+    if (code) out.push(`<pre><code>${esc(code[2])}</code></pre>`);
+    else if (head) out.push(`<h${head[1].length}>${inline(head[2])}</h${head[1].length}>`);
+    else if (rule) out.push("<hr>");
     else if (/^\s*>/.test(b)) out.push(`<blockquote>${b.replace(/^\s*>\s?/gm, "").split(/\n{2,}|\n\s*\n/).map((p) => `<p>${inline(p.trim())}</p>`).join("")}</blockquote>`);
     else out.push(`<p>${inline(b)}</p>`);
   }
-  list("");
-  return out.join("\n");
+  while (open.length) shut();
+  return out.join("\n").replace(/\n(?=<\/li>)/g, "");
 }
 
 const slug = (s) => s.normalize("NFKD").replace(/[^\w\s-]/g, "").trim().toLowerCase().replace(/[\s_-]+/g, "-").slice(0, 60) || "untitled";

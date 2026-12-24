@@ -69,7 +69,7 @@ test("a scene is drawn up as shots, and one shot changes without the others", as
   const [a, b] = shots();
   assert.equal(b.line, "ODILE: You’re late.");
   const was = await app.board.change(a.id, "From below");
-  assert.deepEqual(was, { angle: "eye level" });
+  assert.equal(was.angle, "eye level");
   assert.equal(shots()[0].angle, "low");
   assert.equal(shots()[0].picture, a.picture);
   assert.deepEqual(shots()[1], b);

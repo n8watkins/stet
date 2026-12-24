@@ -252,6 +252,7 @@ textarea.title::placeholder { opacity: 0.45; }
 .cm-em { font-style: italic; }
 .cm-strong { font-weight: 700; }
 .cm-under { text-decoration: underline; }
+.page .cm-content .cm-block { font: 400 15px/1.45 var(--typing); background: var(--wash); padding: 0 10px; }
 .cm-code { font-family: var(--typing); font-size: 0.94em; }
 .cm-a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 

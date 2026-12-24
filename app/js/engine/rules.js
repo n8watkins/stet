@@ -1,7 +1,7 @@
 // The writer's rules. Some can be checked by code, exactly and for free. The
 // rest go to Claude as guidance with every request.
 
-import { countWords, sentences, blocks } from "./text.js";
+import { countWords, sentences, blocks, wordsOnly } from "./text.js";
 
 const NOT = String.raw`(?:no|never|avoid|without|ban|don['’]?t(?: use| say| write)?|do not(?: use| say| write)?|stop using|skip)`;
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -10,9 +10,14 @@ const SIGNS = [
   [/\bem[ -]?dash(?:es)?\b/i, /—/g, "em dash"],
   [/\bexclamation (?:marks?|points?)\b/i, /!/g, "exclamation mark"],
   [/\bsemi-?colons?\b/i, /;/g, "semicolon"],
-  [/\bemojis?\b/i, /\p{Extended_Pictographic}/gu, "emoji"],
+  [/\bemojis?\b/i, /\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F/gu, "emoji"],
   [/\bellips(?:is|es)\b/i, /…|\.{3}/g, "ellipsis"],
 ];
+
+// "Never start with", "don't cut", "no more than one": a limit or a
+// protection, not a ban. Claude is told about those; code doesn't judge them.
+const DOING = /^\s*(?:start|begin|end|open|clos|finish|follow|remov|cut|drop|delet|chang|touch|worry|los|replac|edit|fix|correct|put|surround|spac|mind|add)[a-z]*\b/i;
+const LIMITED = /\b(?:more than|unless|except|around|(?:once|twice|times) (?:a|an|per|in)|(?:in|inside|outside) (?:dialogue|speech|narration|titles?|headings?)|at the (?:start|end|beginning))\b/i;
 
 /** What code can check in a rule, read from the writer's own words. Null if it needs judgement. */
 export function readCheck(text) {
@@ -21,6 +26,7 @@ export function readCheck(text) {
   for (const part of text.split(/(?<=[.!?;])\s+/)) {
     const ban = new RegExp(`(?:^|[\\s(])${NOT}\\b`, "i").exec(part);
     if (!ban) continue;
+    if (LIMITED.test(part) || DOING.test(part.slice(ban.index + ban[0].length))) continue;
     const rest = part.slice(ban.index);
     for (const [name, re, label] of SIGNS) {
       if (name.test(rest)) {
@@ -37,8 +43,11 @@ export function readCheck(text) {
       what.push(`“${words}”`);
     }
   }
-  if (find.length) return { type: "absent", find, what };
+  const limit = readLimit(text);
+  return find.length ? { type: "absent", find, what, ...(limit && { also: limit }) } : limit;
+}
 
+function readLimit(text) {
   const most = /\b(?:at most|no more than|under|up to|max(?:imum)?(?: of)?|fewer than|less than|shorter than)\s+(\d{1,5})\s+(words|sentences)\b(?:[^.]*?\b(?:per|a|an|each|every|in a|in each)\s+(sentence|paragraph))?/i.exec(text);
   if (most) {
     const unit = most[3]?.toLowerCase();
@@ -53,9 +62,11 @@ export function readCheck(text) {
 export function breaks(text, check, kind = "prose") {
   if (!check) return [];
   if (check.type === "absent") {
-    return check.find.flatMap((re, i) =>
-      Array.from(text.matchAll(re), (m) => ({ from: m.index, to: m.index + m[0].length, what: check.what[i] })),
-    );
+    // Signs in an address, a picture mark or a piece of code aren't writing.
+    const read = wordsOnly(text).replace(/!(?=\[)/g, " ");
+    return check.find
+      .flatMap((re, i) => Array.from(read.matchAll(re), (m) => ({ from: m.index, to: m.index + m[0].length, what: check.what[i] })))
+      .concat(breaks(text, check.also, kind));
   }
   const units = check.per === "sentence" ? sentences(text) : blocks(text, kind);
   const count = check.of === "words" ? (u) => countWords(u.text) : (u) => sentences(u.text).length;

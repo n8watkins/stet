@@ -28,6 +28,7 @@ export function memoryDb(seed = {}) {
       queueMicrotask(() => watchers.has(w) && next(read(name, field, value), { fresh: true }));
       return () => watchers.delete(w);
     },
+    get: async (path) => (rows.has(path) ? { id: path.split("/")[1], ...structuredClone(rows.get(path)) } : null),
     async set(path, body) {
       rows.set(path, structuredClone(body));
       tell(path);
