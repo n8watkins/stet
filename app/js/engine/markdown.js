@@ -1,0 +1,89 @@
+// Bringing writing in from other places, and handing it back out.
+
+import { lines } from "./text.js";
+import { readScript } from "./fountain.js";
+
+const TAGS = [
+  [/<\/?(?:b|strong)>/gi, "**"],
+  [/<\/?(?:i|em)>/gi, "*"],
+  [/<br\s*\/?>/gi, "\n"],
+  [/<\/?p\s*\/?>/gi, "\n\n"],
+  [/<\/?(?:u|span|div|font|sup|sub)(?:\s[^>]*)?>/gi, ""],
+];
+
+/** Clean text pasted or exported from Google Docs, Notion, Word or a chat. */
+export function cleanImport(raw, kind = "prose") {
+  let s = raw.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(/\u00A0/g, " ").replace(/[\u200B\u2060]/g, "");
+  if (kind === "script") return s.replace(/[ \t]+$/gm, (m, i) => (m === "  " && s[i - 1] === "\n" ? m : "")).trim();
+
+  // Notion wraps a page in tags; keep what is inside.
+  const page = /<content>([\s\S]*?)<\/content>/.exec(s);
+  if (page) s = page[1];
+  s = s.replace(/^[ \t]*<quote>([\s\S]*?)<\/quote>/gm, (_, q) => q.trim().replace(/^/gm, "> "));
+  for (const [tag, put] of TAGS) s = s.replace(tag, put);
+
+  s = s
+    .replace(/^\[[^\]]+\]:\s*<?data:[^\n]*$/gm, "")
+    .replace(/!\[[^\]]*\]\[[^\]]*\]/g, "")
+    .replace(/\\([[\](){}\-.!&+~=|#>"'$%:;,/<^@])/g, "$1")
+    .replace(/[ \t]+$/gm, "");
+  s = lines(s)
+    .map(({ text }) => {
+      const head = /^( {0,3}#{1,6})[ \t]+(.*)$/.exec(text);
+      if (!head) return /^\s*[*_]+\s*[*_]*\s*$/.test(text) && !/^\s*(?:\*\s*){3}$/.test(text) ? "" : text;
+      const words = head[2].replace(/\s*\{#[^}]*\}$/, "").replace(/^\*{2,3}(.*?)\*{2,3}$/, "$1").trim();
+      return words ? `${head[1].trim()} ${words}` : "";
+    })
+    .join("\n");
+  return spread(s).replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/** Give each paragraph its blank line, whatever the source used. */
+function spread(s) {
+  const full = lines(s).filter((l) => l.text.trim());
+  if (full.length < 2) return s;
+  const gaps = (s.match(/\n[ \t]*\n/g) ?? []).length;
+  const long = full.filter((l) => l.text.length > 90).length;
+  // Paragraphs parted by a single return: few blank lines, and lines too long to be wrapped by hand.
+  if (gaps < full.length / 6 && long >= Math.max(1, full.length / 5)) {
+    return s.replace(/([^\n])\n(?=[^\n])/g, (m, before, at) => {
+      const next = s.slice(at + 2).split("\n", 1)[0];
+      return /^\s*(?:[-*+•]|\d{1,3}[.)])\s/.test(next) ? m : `${before}\n\n`;
+    });
+  }
+  // Lines wrapped by hand at a fixed width: join them again.
+  const wrapped = full.filter((l) => l.text.length > 50 && l.text.length <= 90).length;
+  if (gaps >= 1 && !long && wrapped > full.length * 0.6) {
+    return s.replace(/([^\n])\n(?=[^\n])/g, (m, before, at) => {
+      const next = s.slice(at + 2).split("\n", 1)[0];
+      return /^\s*(?:[-*+•>#]|\d{1,3}[.)])/.test(next) ? m : `${before} `;
+    });
+  }
+  return s;
+}
+
+export function guessKind(text, name = "") {
+  if (/\.fountain$/i.test(name)) return "script";
+  const heads = readScript(text.replace(/\r\n?/g, "\n")).filter((l) => l.type === "scene").length;
+  if (heads >= 2 || (heads === 1 && text.length < 4000)) return "script";
+  return /^#{1,6}\s/m.test(text) || /\]\(https?:/.test(text) ? "post" : "prose";
+}
+
+/** A title found in the text: a first-line heading, which then leaves the body. */
+export function takeTitle(text) {
+  const m = /^#[ \t]+(.+?)[ \t]*(?:\n+|$)/.exec(text);
+  return m ? { title: m[1].replace(/[*_`]/g, "").trim(), text: text.slice(m[0].length) } : { title: "", text };
+}
+
+/** Plain text for places without formatting, such as X. */
+export function toPlain(text) {
+  return text
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, (_, words, url) => (words === url ? url : `${words} (${url})`))
+    .replace(/^ {0,3}#{1,6}[ \t]+/gm, "")
+    .replace(/^ {0,3}[*+][ \t]+/gm, "- ")
+    .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, "$2")
+    .replace(/(^|[\s(“"‘'])([*_])(?=\S)([^*_\n]*\S)\2(?=$|[\s).,;:!?”"’'])/gm, "$1$3")
+    .replace(/`([^`\n]+)`/g, "$1")
+    .replace(/\\([*_\\`])/g, "$1");
+}
