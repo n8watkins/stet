@@ -3,7 +3,7 @@
 
 import { resolve } from "../engine/findings.js";
 import { readCheck, applies } from "../engine/rules.js";
-import { sections, withLines } from "../engine/outline.js";
+import { depths, sections, withLines } from "../engine/outline.js";
 import { countWords } from "../engine/text.js";
 import { jump } from "./actions.js";
 import { Choices, Fold, Grow, IconButton, Inline, Sure, Tick, Working, cx, num, plural } from "./bits.js";
@@ -223,12 +223,15 @@ function Learned({ learned, project, kind }) {
 function Map_({ doc }) {
   const busy = use((s) => s.jobs.find((j) => j.key === `map:${doc.id}`));
   const parts = useMemo(() => withLines(sections(doc.text, doc.kind), doc.map), [doc.text, doc.kind, doc.map]);
+  const inset = useMemo(() => depths(parts), [parts]);
   const words = parts.reduce((n, p) => n + countWords(p.line), 0);
   const open = parts.filter((p) => p.words > 3);
   const none = open.every((p) => !p.line);
   const due = open.filter((p) => !p.line || p.old).length;
   const setLine = (p, line) => {
-    const rest = (doc.map ?? []).filter((l) => l.hash !== p.hash && l.title !== p.title);
+    // Two parts can share a title; the other one keeps its line.
+    const others = new Set(parts.filter((q) => q.i !== p.i).map((q) => q.hash));
+    const rest = (doc.map ?? []).filter((l) => l.hash !== p.hash && (l.title !== p.title || others.has(l.hash)));
     app.library.put(`docs/${doc.id}`, { map: line ? [...rest, { title: p.title, hash: p.hash, line }] : rest });
   };
   return html`
@@ -240,7 +243,7 @@ function Map_({ doc }) {
     ${open.length > 0 && html`
       <ol class="map">
         ${parts.map((p) => html`
-          <li key=${`${p.i}-${p.title}`} class=${cx(p.old && "old")} style=${`--in:${Math.max(0, p.level - 1)}`}>
+          <li key=${`${p.i}-${p.title}`} class=${cx(p.old && "old")} style=${`--in:${inset[p.i]}`}>
             <button type="button" class="map-title" onClick=${() => jump({ docId: doc.id, from: p.from, to: p.from })}>${p.title}</button>
             ${(p.line || !none) && html`<${Inline} area value=${p.line} onSave=${(line) => setLine(p, line)} placeholder="No line yet" label=${`What “${p.title}” says`} />`}
             ${p.old && html`<small>Written before you changed this part</small>`}

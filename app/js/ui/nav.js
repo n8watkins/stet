@@ -1,6 +1,6 @@
 // The left side: which project, which document, and where in it.
 
-import { sectionAt, sections } from "../engine/outline.js";
+import { depths, sectionAt, sections } from "../engine/outline.js";
 import { jump } from "./actions.js";
 import { Icon, Menu, cx, plural } from "./bits.js";
 import { app, html, set, use, useMemo } from "./use.js";
@@ -13,6 +13,7 @@ export function Nav() {
   const list = useMemo(() => (project ? app.shelf.docsOf(projectId) : []), [docs, projectId]);
   const doc = docs[docId];
   const parts = useMemo(() => (doc ? sections(doc.text, doc.kind) : []), [doc?.text, doc?.kind]);
+  const inset = useMemo(() => depths(parts), [parts]);
   const here = sectionAt(parts, sel.from);
   const ready = useMemo(() => Object.values(edits).filter((e) => e.open && e.status === "ready"), [edits]);
   const open = useMemo(() => Object.values(findings).filter((f) => f.status === "open"), [findings]);
@@ -41,7 +42,7 @@ export function Nav() {
                 ${flags > 0 && html`<i class="flag pink" title=${`${plural(flags, "finding")} open`}>${flags}</i>`}
               </button>
               ${on && parts.length > 1 && html`
-                <ul class="parts">${parts.map((p) => html`<li key=${p.i} style=${`--in:${Math.max(0, Math.min(p.level, 3) - 1)}`}><button type="button" class=${cx(p.i === here?.i && "on")} onClick=${() => (go({}), jump({ docId, from: p.from, to: p.from }))}>${p.title}</button></li>`)}</ul>`}
+                <ul class="parts">${parts.map((p) => html`<li key=${p.i} style=${`--in:${Math.min(inset[p.i], 2)}`}><button type="button" class=${cx(p.i === here?.i && "on")} onClick=${() => (go({}), jump({ docId, from: p.from, to: p.from }))}>${p.title}</button></li>`)}</ul>`}
             </li>`;
         })}
         <li><button type="button" class="doc new" onClick=${() => { app.shelf.open(app.shelf.newDoc(projectId)); setTimeout(() => document.getElementById("title")?.focus(), 60); }}><${Icon} name="plus" size=${18} /><span>New document</span></button></li>

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readScript, scenes, speakers } from "../app/js/engine/fountain.js";
-import { sections, sectionAt, withLines } from "../app/js/engine/outline.js";
+import { depths, sections, sectionAt, withLines } from "../app/js/engine/outline.js";
 import { splitChapters, cleanImport, guessKind, takeTitle, toPlain } from "../app/js/engine/markdown.js";
 
 const SCRIPT = `Title: The Tin
@@ -141,4 +141,10 @@ test("splitting a book into chapters", () => {
   assert.deepEqual(splitChapters(book).map((c) => [c.title, c.text]), [["Opening", "# The Tin\n\nFor nobody."], ["Chapter One", "A.\n\n### Later\n\nB."], ["Chapter Two", "C."]]);
   assert.deepEqual(splitChapters("## Only one\n\nA"), []);
   assert.deepEqual(splitChapters("No headings here."), []);
+});
+
+test("the outline goes in by nesting, not by the size of the heading", () => {
+  const at = (text) => depths(sections(text, "post"));
+  assert.deepEqual(at("### Subtitle\n\na\n\n### Short\n\nb\n\n## One\n\nc\n\n### Inside\n\nd\n\n## Two\n\ne"), [0, 0, 0, 1, 0]);
+  assert.deepEqual(at("# A\n\na\n\n### B\n\nb\n\n## C\n\nc"), [0, 1, 1]);
 });

@@ -68,3 +68,13 @@ export function withLines(list, lines = []) {
     return { ...s, line: near?.line ?? "", old: Boolean(near && !exact) };
   });
 }
+
+/** How far in each section sits: the number of larger headings it is under. */
+export function depths(parts) {
+  const above = [];
+  return parts.map((p) => {
+    while (above.length && above.at(-1) >= p.level) above.pop();
+    above.push(p.level);
+    return above.length - 1;
+  });
+}
