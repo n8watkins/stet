@@ -86,7 +86,11 @@ export function makeLibrary(store, { say = () => {}, onForeign = () => {}, wait 
   /** A document as saved, with the text being typed here kept on top. */
   function takeDoc(row) {
     const l = live.get(row.id);
-    if (!l) return row;
+    if (!l) {
+      const had = store.get().docs[row.id];
+      if (had && had.text !== row.text) onForeign(row.id, [smallestChange(had.text, row.text)]);
+      return row;
+    }
     const theirs = row.by !== me && stamp(row) !== l.seen;
     l.seen = stamp(row);
     if (theirs && row.text === l.text && !l.dirty) {

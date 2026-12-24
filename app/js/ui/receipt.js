@@ -42,12 +42,16 @@ function Group({ id, items }) {
 
 export function Receipt() {
   const now = use((s) => ({ doc: s.docs[s.docId], draft: s.draft, sel: s.sel, rules: s.rules, entries: s.entries }));
-  const [at, settle] = useState(now);
+  const [last, settle] = useState(now);
   const [open, setOpen] = useState(false);
   const [exact, setExact] = useState(false);
-  // Counting everything on every key would slow the typing down.
+  // Counting everything on every key would slow the typing down, so that waits
+  // for a pause. Anything clicked shows at once.
+  const typed = now.doc?.text !== last.doc?.text || ["ask", "keep"].some((k) => now.draft[k] !== last.draft[k]);
+  const clicked = now.doc?.id !== last.doc?.id || ["use", "mode", "scope", "touch", "length", "inline"].some((k) => now.draft[k] !== last.draft[k]);
+  const at = typed && !clicked ? last : now;
   useEffect(() => {
-    const t = setTimeout(() => settle(now), 200);
+    const t = setTimeout(() => settle(now), at === now ? 0 : 200);
     return () => clearTimeout(t);
   }, [now]);
 

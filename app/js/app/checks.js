@@ -77,7 +77,7 @@ export function makeChecks({ store, library, desk, say, settle = SETTLE }) {
     queued.set(key, all);
 
     const pool = story ? library.docsOf(projectId).filter((d) => !d.skip || d.id === docId) : [here];
-    const { read: docs, left } = fit(pool, ROOM, [docId, ...all.map((c) => c.docId)]);
+    const { read: docs, left } = fit(pool, ROOM, [docId, ...all.map((c) => c.docId)], all.map((c) => `${c.before}\n${c.after}`).join("\n"));
     const { text, at } = label(docs);
     const known = Object.values(S().findings).filter((f) => f.projectId === projectId);
     const settled = known.filter((f) => f.status === "left").map((f) => `${f.title || f.why} (“${f.a.quote}”${f.b ? ` and “${f.b.quote}”` : ""})`);
@@ -157,7 +157,7 @@ export function makeChecks({ store, library, desk, say, settle = SETTLE }) {
     const doc = library.doc(at.docId);
     const block = desk.blockOf(doc, at);
     const other = side === "a" ? f.b : f.a;
-    const ask = f.fix && (!f.b || side === "b") ? f.fix : `Bring this in line with another passage, which stays as it is: “${other.quote}”. The conflict: ${f.why}`;
+    const ask = f.fix && (!f.b || side === "b") ? f.fix : other ? `Bring this in line with another passage, which stays as it is: “${other.quote}”. The conflict: ${f.why}` : `Fix what a reader pointed out here: ${f.why}`;
     const editId = desk.makeEdit(doc, { from: block.from, to: Math.max(block.to, at.to), ask, findingId: id });
     store.set({ report: null });
     desk.look(editId);

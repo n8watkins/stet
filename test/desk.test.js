@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { desk, doc, project, tick, until } from "./help.js";
+import { aimOf } from "../app/js/app/aim.js";
 
 const TEXT = `# Bread
 
@@ -206,4 +207,84 @@ test("accepting several at once leaves each in its own place", async () => {
   assert.equal(textOf(app), TEXT.replace("Sundays", "Mondays").replace("Cups lie", "Cups fib"));
   await tick(5);
   assert.equal((await app.library.pastEdits("d")).length, 2);
+});
+
+test("an accepted change can be undone after it has been saved, by button or by keyboard", async () => {
+  const app = await desk({ seed: seed(), open: "d", reply: () => `<replacement>${para.replace("Fridays", "Mondays")}</replacement>` });
+  const id = ask(app, "Change the day", at(TEXT, para));
+  await until(() => app.S().edits[id]?.status === "ready", "the answer");
+  app.desk.accept(id);
+  const saved = async () => {
+    await until(() => app.S().saving === "saved", "the save");
+    // The next thing to happen in the list leaves out what is settled.
+    await app.db.set("edits/other", { docId: "z", projectId: "p", open: true, status: "note", from: 0, to: 0, before: "" });
+    await until(() => !app.S().edits[id], "the settled change to leave the list");
+  };
+  app.library.saveNow();
+  await saved();
+  assert.equal(app.desk.undo(id), true);
+  assert.equal(app.library.doc("d").text, TEXT);
+  assert.equal(app.S().edits[id].status, "ready");
+
+  app.desk.accept(id);
+  app.library.saveNow();
+  await saved();
+  const { text } = app.library.doc("d");
+  const e = app.db.all()[`edits/${id}`];
+  app.library.setText("d", TEXT, [{ from: e.from, to: e.to, insert: e.before }]);
+  app.desk.undone(id, false);
+  assert.equal(app.S().edits[id].status, "ready");
+  app.library.setText("d", text, [{ from: e.from, to: e.from + e.before.length, insert: e.after }]);
+  app.desk.undone(id, true);
+  assert.equal(app.S().edits[id].status, "accepted");
+});
+
+test("the words shown as the exact request are the words that go out", async () => {
+  const s = seed();
+  s["rules/r"] = { text: "No exclamation marks.", where: "all", on: true, order: 0 };
+  s["entries/e"] = { projectId: "p", type: "thing", name: "starter", also: [], facts: [{ text: "Is seven years old", quote: "", docId: "", from: 0 }], look: "", send: "named", order: 0 };
+  const app = await desk({ seed: s, open: "d", reply: () => "<replacement>x</replacement>" });
+  const spot = at(TEXT, para);
+  for (const [mode, more] of [["change", { touch: "light", keep: "the rye" }], ["write", { length: "para", inline: false }], ["ask", {}]]) {
+    const was = app.sent.length;
+    const use = mode === "change" ? { "rule:r": false } : {};
+    const { from, to } = aimOf(app.library.doc("d"), { mode, scope: null, at: null, inline: false }, spot);
+    const shown = app.desk.exact({ docId: "d", mode, from, to, before: TEXT.slice(from, to), anchor: "", ask: "About the starter", keep: "", use, ...more });
+    ask(app, "About the starter", spot, { mode, scope: null, use, ...more });
+    await until(() => app.sent.length > was, `the ${mode} request`);
+    assert.equal(app.sent.at(-1), shown, mode);
+    assert.match(shown, /seven years old/);
+  }
+});
+
+test("the comparison finds what the long way round changed, and shows the short way changes nothing else", async () => {
+  const app = await desk({
+    seed: seed(), open: "d",
+    reply: (p) => (p.includes("Reply with the full text") ? TEXT.replace("Fridays", "Mondays").replace("about five", "roughly five").replace("Cups lie", "Cups will lie") : `<replacement>${para.replace("Fridays", "Mondays")}</replacement>`),
+  });
+  await app.lab.run("d", at(TEXT, para), "Change the day");
+  const { whole, small } = app.S().lab;
+  assert.deepEqual(whole.strays.map((x) => [x.old.trim(), x.new.trim()]), [["about", "roughly"], ["", "will"]]);
+  assert.deepEqual(small.strays, []);
+  assert.equal(small.after, para.replace("Fridays", "Mondays"));
+  assert.equal(textOf(app), TEXT, "neither way changes the document");
+  app.lab.stop();
+  assert.equal(app.S().lab, null);
+});
+
+test("going back to an older text is one step, and locks follow their words", async () => {
+  const s = seed();
+  s["docs/d"].locks = [{ id: "k", ...at(TEXT, "Cups lie."), quote: "Cups lie." }];
+  const app = await desk({ seed: s, open: "d" });
+  const older = TEXT.replace("It takes about five hours, and most of that is waiting.", "It takes all day.");
+  app.replace("d", older);
+  const { text, locks } = app.library.doc("d");
+  assert.equal(text, older);
+  assert.equal(text.slice(locks[0].from, locks[0].to), "Cups lie.");
+  const steps = [];
+  app.screen = { docId: "d", apply: (changes) => steps.push(changes) };
+  app.replace("d", older);
+  assert.equal(steps.length, 0, "nothing to do when it is the same");
+  app.replace("d", TEXT);
+  assert.equal(steps.length, 1);
 });

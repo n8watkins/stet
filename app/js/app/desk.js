@@ -32,6 +32,9 @@ export function makeDesk({ store, library, ai, say, change, show = () => {} }) {
   const S = store.get;
   const queue = makeQueue({ onChange: (jobs, paused) => store.set({ jobs, paused }) });
   const versioned = new Set();
+  /** Changes accepted on this visit. Once saved they leave the list of open ones, and Undo still needs them. */
+  const accepted = new Map();
+  const editOf = (id) => S().edits[id] ?? accepted.get(id);
 
   /**
    * Ask Claude for something, in turn. Resolves { ok, value } or { ok: false, error }.
@@ -223,9 +226,10 @@ export function makeDesk({ store, library, ai, say, change, show = () => {} }) {
     const { from, insert } = r.change;
     const rules = rulesOf(doc);
     library.put(`edits/${id}`, { status: "accepted", open: false, after, from, to: from + insert.length, anchor: anchorAt(r.text, from), at: Date.now() });
+    accepted.set(id, S().edits[id]);
     store.set({
       report: {
-        editId: id, docId: e.docId, stands: r.stands, touched: r.touched, added: !e.before.trim(), at: Date.now(),
+        editId: id, docId: e.docId, ideaId: e.ideaId, stands: r.stands, touched: r.touched, added: !e.before.trim(), at: Date.now(),
         coded: rules.filter((x) => readCheck(x.text)).length, judged: rules.filter((x) => !readCheck(x.text)).length,
         broke: newBreaks(e.before, after, rules, doc.kind).map((b) => b.rule.text),
       },
@@ -238,7 +242,7 @@ export function makeDesk({ store, library, ai, say, change, show = () => {} }) {
   const acceptAll = (ids) => ids.filter((id) => accept(id)).length;
 
   /** Take an accepted change back out, and offer it again. */
-  function undo(id, e = S().edits[id]) {
+  function undo(id, e = editOf(id)) {
     library.sync();
     const r = change(e.docId, { from: e.from, to: e.to, before: e.after, after: e.before, anchor: e.anchor }, null);
     if (!r.ok) {
@@ -259,13 +263,16 @@ export function makeDesk({ store, library, ai, say, change, show = () => {} }) {
   /** The writer undid or redid an accepted change with the keyboard. */
   function undone(id, on) {
     library.sync();
-    const e = S().edits[id];
-    if (!e) return;
+    const e = editOf(id);
+    if (!e || !library.doc(e.docId)) return;
     const { text } = library.doc(e.docId);
     const spot = locate(text, { from: e.from, to: e.from + (on ? e.after : e.before).length, before: on ? e.after : e.before, anchor: e.anchor });
     if (!spot) return;
     if (!on) reoffer(id, e, spot.from, text);
-    else library.put(`edits/${id}`, { status: "accepted", open: false, ...spot });
+    else {
+      library.put(`edits/${id}`, { status: "accepted", open: false, ...spot });
+      accepted.set(id, S().edits[id]);
+    }
   }
 
   // ---- a change that runs through the piece ------------------------------------------
@@ -273,7 +280,7 @@ export function makeDesk({ store, library, ai, say, change, show = () => {} }) {
   async function findPlaces(scope, idea) {
     const here = library.doc(S().docId);
     const all = scope === "story" ? library.docsOf(here.projectId) : [here];
-    const { read, left } = fit(all, ROOM, [here.id]);
+    const { read, left } = fit(all, ROOM, [here.id], idea);
     const { text, at } = label(read);
     const about = { id: newId(), idea, scope, docId: here.id, read: read.length, words: read.reduce((n, d) => n + countWords(d.text), 0), left: left.map((d) => d.title) };
     store.set({ places: { ...about, state: "working", list: [] }, showing: null, report: null });
@@ -325,13 +332,17 @@ export function makeDesk({ store, library, ai, say, change, show = () => {} }) {
   async function question(doc, aim, ask, use) {
     const wide = isWide(aim.scope);
     let items = gather({ doc, from: wide ? 0 : aim.from, to: wide ? 0 : aim.to, ask, use }, worldOf(doc));
+    let left = [];
     if (wide) {
-      const docs = aim.scope === "story" ? fit(library.docsOf(doc.projectId), ROOM, [doc.id]).read : [doc];
-      items = items.filter((i) => i.group !== "near" && i.group !== "more").concat({ id: "whole", group: "more", text: label(docs).text, on: true });
+      const all = aim.scope === "story" ? library.docsOf(doc.projectId) : [doc];
+      const got = fit(all, ROOM, [doc.id], ask);
+      left = got.left;
+      const text = [label(got.read).text, NOT_SHOWN(left)].filter(Boolean).join("\n\n");
+      items = items.filter((i) => i.group !== "near" && i.group !== "more").concat({ id: "whole", group: "more", text, on: true });
     }
     const id = newId();
     const mine = (patch) => S().answer?.id === id && store.set((s) => ({ answer: { ...s.answer, ...patch } }));
-    store.set({ answer: { id, ask, text: "", state: "working" }, showing: null, report: null });
+    store.set({ answer: { id, ask, text: "", state: "working", left: left.map((d) => d.title || "Untitled") }, showing: null, report: null });
     const r = await run({ kind: "ask", label: ask, rank: 10, key: "ask", about: { answer: id }, prompt: askPrompt({ doc, ask }, items), onText: (text) => mine({ text }) });
     if (r.ok) {
       mine({ text: r.value.trim(), state: "done" });

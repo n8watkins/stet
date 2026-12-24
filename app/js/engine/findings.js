@@ -1,7 +1,7 @@
 // Turning a checker's claims into findings a writer can trust: the words it
 // quotes must be in the text, or the finding is dropped.
 
-import { blocks, findQuote, hash, plain } from "./text.js";
+import { blocks, findQuote, hash, plain, wordsOf } from "./text.js";
 
 /** Find quoted words, looking first where the checker said they were. */
 export function resolve(place, docs, at) {
@@ -69,12 +69,26 @@ export function stillThere(finding, docs) {
   return a && b !== null ? { a, b } : null;
 }
 
+const vocabulary = (s) => new Set(wordsOf(s).map((w) => w.toLowerCase()).filter((w) => w.length > 3));
+
+/** Documents with the most to do with some words first. A word counts for more the fewer documents use it. */
+function closest(docs, about) {
+  const uses = new Map(docs.map((d) => [d, vocabulary(d.text)]));
+  const score = new Map(docs.map((d) => [d, 0]));
+  for (const word of vocabulary(about)) {
+    const has = docs.filter((d) => uses.get(d).has(word));
+    for (const d of has) score.set(d, score.get(d) + Math.log(docs.length / has.length));
+  }
+  return [...docs].sort((a, b) => score.get(b) - score.get(a));
+}
+
 /**
- * Fit documents into one request. Those in `first` come whole; the rest are
- * added in order until the size limit. Returns what was left out, by name.
+ * Fit documents into one request. Those in `first` come before the rest. If
+ * they don't all fit, the ones closest to `about` are taken.
  */
-export function fit(docs, limit, first = []) {
+export function fit(docs, limit, first = [], about = "") {
   const size = (d) => d.text.length * 1.08 + 80;
+  if (docs.reduce((n, d) => n + size(d), 0) <= limit) return { read: [...docs], left: [] };
   const chosen = new Set();
   let used = 0;
   const take = (d) => {
@@ -83,6 +97,6 @@ export function fit(docs, limit, first = []) {
     used += size(d);
   };
   docs.filter((d) => first.includes(d.id)).forEach(take);
-  docs.forEach(take);
+  (about.trim() ? closest(docs, about) : docs).forEach(take);
   return { read: docs.filter((d) => chosen.has(d.id)), left: docs.filter((d) => !chosen.has(d.id)) };
 }

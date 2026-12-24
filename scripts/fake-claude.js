@@ -116,7 +116,7 @@
       return inside(prompt, "piece").replace(/ and /g, (w) => (++n % 9 === 4 ? " as well as " : w));
     }
     if (prompt.startsWith("Break a scene")) {
-      return paragraphs(inside(prompt, "scene")).slice(1, 5).map((p, i) => `<shot p="${p.id}"><who></who><where></where><size>${["wide", "medium", "close", "detail"][i]}</size><angle>eye level</angle><picture>${cut(p.text)}</picture><light>night</light><action>${p.text.split(/(?<=[.!?])\s/)[0]}</action><camera>${i ? "still" : "slow push in"}</camera><sound></sound><seconds>${3 + i}</seconds></shot>`).join("\n");
+      return paragraphs(inside(prompt, "scene")).slice(1, 5).map((p, i) => `<shot p="${p.id}"><who>${[...new Set(p.text.match(/\b[A-Z]{4,}\b/g))].join("; ")}</who><where></where><size>${["wide", "medium", "close", "detail"][i]}</size><angle>eye level</angle><picture>${cut(p.text)}</picture><light>night</light><action>${p.text.split(/(?<=[.!?])\s/)[0]}</action><camera>${i ? "still" : "slow push in"}</camera><sound></sound><seconds>${3 + i}</seconds></shot>`).join("\n");
     }
     if (prompt.includes("<shot>")) return "<angle>low</angle>";
     if (prompt.includes("<change>")) {

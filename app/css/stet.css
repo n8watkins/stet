@@ -123,7 +123,7 @@ textarea.inline:not(.boxed):focus { background: var(--slip); border-color: var(-
 .views button:hover { color: var(--ink); }
 .views [aria-checked="true"], .views [aria-pressed="true"] { color: var(--ink); font-weight: 600; border-bottom-color: currentColor; }
 
-.tick { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; align-items: start; min-height: 32px; cursor: pointer; padding: 4px 0; }
+.tick { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; align-items: start; min-height: 32px; cursor: pointer; padding: 4px 0; }
 .tick input { position: absolute; opacity: 0; width: 22px; height: 22px; }
 .tick .box { display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid var(--ink); border-radius: 3px; background: var(--slip); margin-top: 1px; }
 .tick .box .icon { visibility: hidden; stroke-width: 2.2; }
@@ -176,6 +176,8 @@ textarea.inline:not(.boxed):focus { background: var(--slip); border-color: var(-
 .opening { padding: 40px 32px; display: grid; gap: 8px; }
 .wordmark { justify-self: start; display: inline-block; font: 600 26px/1 var(--writing); color: var(--ink); text-decoration: underline dotted 3px var(--pencil); text-underline-offset: 6px; text-decoration-skip-ink: none; }
 
+/* Each of these scrolls by itself. Being positioned keeps what's placed inside them from stretching the page. */
+.nav, .page, .full, .sheet { position: relative; }
 .nav { background: var(--aside); padding: 12px 12px 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
 .nav .wordmark { margin: 2px 8px 14px; align-self: start; }
 .nav .projects { margin: 0 0 2px 8px; }

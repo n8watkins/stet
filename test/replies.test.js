@@ -130,6 +130,17 @@ test("what doesn't fit is left out by name, and the changed document always come
   assert.deepEqual([r.read.map((d) => d.id), r.left.map((d) => d.id)], [["1", "3"], ["2"]]);
 });
 
+test("when not everything fits, what has most to do with the change is read", () => {
+  const filler = "The rain went on over the town and nobody went out. ".repeat(6);
+  const docs = ["", "", "The lighthouse keeper sold the lantern.", "", "She lit the lantern."].map((s, i) => ({ id: String(i), title: `Ch ${i}`, text: `${s} ${filler}` }));
+  const room = docs.reduce((n, d) => n + d.text.length * 1.08 + 80, 0);
+  assert.deepEqual(fit(docs, room, ["0"], "the lantern was stolen").read.length, 5);
+  const r = fit(docs, room * 0.65, ["0"], "the lantern was stolen from the lighthouse");
+  assert.deepEqual(r.read.map((d) => d.id), ["0", "2", "4"]);
+  assert.deepEqual(r.left.map((d) => d.id), ["1", "3"]);
+  assert.deepEqual(fit(docs, room * 0.65, ["0"]).read.map((d) => d.id), ["0", "1", "2"]);
+});
+
 test("prompts: the change comes after the material, and only switched-on items are in it", () => {
   const doc = { id: "d", projectId: "p", kind: "post", title: "T", text: TEXT };
   const { from, to } = span("Two is a line.");

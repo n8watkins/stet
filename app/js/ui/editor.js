@@ -434,18 +434,6 @@ export function makeEditor({ on, locksOf }) {
     menu,
     placeholder("Start writing, or paste something in."),
     EditorView.contentAttributes.of(() => ({ spellcheck: "true", autocorrect: "on", autocapitalize: "sentences", "aria-label": "Text", ...(picking && { inputmode: "none" }) })),
-    EditorState.changeFilter.of((tr) => {
-      if (!tr.docChanged || tr.annotation(ours)) return true;
-      let hit = null;
-      const locks = locksOf(docId);
-      if (locks.length) {
-        tr.changes.iterChangedRanges((a, b) => {
-          hit ??= locks.find((k) => (a === b ? k.from < a && a < k.to : a < k.to && b > k.from)) ?? null;
-        });
-      }
-      if (hit) queueMicrotask(() => on.locked(hit));
-      return !hit;
-    }),
     EditorView.domEventHandlers({
       pointerdown() {
         pointerDown = true;
@@ -491,7 +479,29 @@ export function makeEditor({ on, locksOf }) {
   ];
 
   const create = (doc) => EditorState.create({ doc: doc.text, extensions: [kindBox.of(kindParts(doc.kind)), parts] });
-  const view = new EditorView({ state: EditorState.create({ doc: "" }) });
+
+  /** The locked line a step would change, if there is one. */
+  function lockedBy(tr) {
+    const locks = tr.docChanged && !tr.annotation(ours) ? locksOf(docId) : [];
+    let hit = null;
+    if (locks.length) {
+      tr.changes.iterChangedRanges((a, b) => {
+        hit ??= locks.find((k) => (a === b ? k.from < a && a < k.to : a < k.to && b > k.from)) ?? null;
+      });
+    }
+    return hit;
+  }
+
+  const view = new EditorView({
+    state: EditorState.create({ doc: "" }),
+    // Nothing typed, pasted, dragged or undone gets into a locked line. The whole
+    // step is refused, so the next key doesn't land beside it either.
+    dispatchTransactions(steps, v) {
+      const hit = steps.map(lockedBy).find(Boolean);
+      if (hit) queueMicrotask(() => on.locked(hit));
+      else v.update(steps);
+    },
+  });
   const scroller = () => view.dom.closest("[data-scroll]");
 
   return {

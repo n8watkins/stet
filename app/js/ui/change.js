@@ -9,6 +9,9 @@ import { Choices, Copy, Grow, Icon, IconButton, Redline, Tick, Working, cx, glim
 import { Receipt } from "./receipt.js";
 import { app, get, html, say, set, use, useDoc, useEffect, useMemo, useRef, useState } from "./use.js";
 
+/** A rule's words, to sit inside a sentence. */
+const bareRule = (text, n) => short(text, n).replace(/\.$/, "");
+
 export function Change() {
   const at = use((s) => ({
     card: s.edits[s.showing],
@@ -254,7 +257,7 @@ function Proposal({ e }) {
     ${(e.held || e.broke.length > 0 || e.remarks.length > 0) && html`
       <ul class="notices">
         ${e.held && html`<li class="grave">This would change a line you locked: “${short(e.held, 90)}”. Unlock it, or try again.</li>`}
-        ${e.broke.map((b) => html`<li class="grave" key=${b.text}>It breaks your rule “${short(b.text, 80)}” ${b.count === 1 ? "once" : `${b.count} times`}${/^\d/.test(b.what) ? ` (${b.what})` : ""}.</li>`)}
+        ${e.broke.map((b) => html`<li class="grave" key=${b.text}>It breaks one of your rules${b.count === 1 ? "" : ` ${b.count} times`}: ${bareRule(b.text, 80)}${/^\d/.test(b.what) ? ` (${b.what})` : ""}.</li>`)}
         ${e.remarks.map((r) => html`<li key=${r.text}>${r.text}</li>`)}
       </ul>`}
     ${trying
@@ -284,18 +287,15 @@ function Retry({ id, said, setSaid, onCancel }) {
 // ---- after a change ------------------------------------------------------------------
 
 function Report() {
-  const { r, reading, unread, off, reads, steps, stale } = use((s) => {
-    const e = s.edits[s.report.editId];
-    return {
-      r: s.report,
-      reading: s.jobs.some((j) => j.kind === "check"),
-      unread: s.unread,
-      off: s.settings.app?.auto === false,
-      reads: s.projects[s.projectId]?.reads,
-      steps: e?.ideaId ? Object.values(s.edits).filter((x) => x.open && x.ideaId === e.ideaId && x.status !== "failed").length : 0,
-      stale: Object.values(s.shots).filter((x) => x.docId === s.report.docId).length,
-    };
-  });
+  const { r, reading, unread, off, reads, steps, stale } = use((s) => ({
+    r: s.report,
+    reading: s.jobs.some((j) => j.kind === "check"),
+    unread: s.unread,
+    off: s.settings.app?.auto === false,
+    reads: s.projects[s.projectId]?.reads,
+    steps: s.report.ideaId ? Object.values(s.edits).filter((x) => x.open && x.ideaId === s.report.ideaId && x.status !== "failed").length : 0,
+    stale: Object.values(s.shots).filter((x) => x.docId === s.report.docId).length,
+  }));
   const last = app.checks.readersOf(get().projectId).filter((x) => x.when === "change").map((x) => reads?.[x.id]).find((x) => x && x.at >= r.at);
   const what = r.added ? "New text is in." : `${plural(r.touched, "paragraph")} changed.`;
   const read = unread
@@ -308,7 +308,7 @@ function Report() {
       <div class="report-top"><h2>${what} <span class="stands">${num(r.stands)} ${r.stands === 1 ? "stands" : "stand"}.</span></h2><${IconButton} icon="close" label="Put this away" onClick=${() => set({ report: null })} /></div>
       <ul>
         <li>Outside the passage every character is the same. Code compared them.</li>
-        ${r.broke.length > 0 && html`<li class="grave">It breaks ${plural(r.broke.length, "rule")}: ${r.broke.map((b) => `“${short(b, 60)}”`).join(", ")}</li>`}
+        ${r.broke.length > 0 && html`<li class="grave">It breaks ${plural(r.broke.length, "rule")}: ${r.broke.map((b) => bareRule(b, 60)).join("; ")}.</li>`}
         ${r.coded + r.judged > 0 && html`<li>${[r.coded && `${plural(r.coded, "rule")} checked by code`, r.judged && `${r.coded ? r.judged : plural(r.judged, "rule")} that only you can judge`].filter(Boolean).join(", ")}.</li>`}
         ${read && html`<li class=${cx(reading && "busy")}>${read}</li>`}
         ${stale > 0 && html`<li>Its storyboard may be out of date.</li>`}
@@ -330,6 +330,7 @@ function Answer() {
       ${a.text && html`<div class="said">${a.text.split(/\n{2,}/).map((p) => html`<p>${p}</p>`)}</div>`}
       ${a.state === "working" && !a.text && html`<${Working}>Claude is thinking. This can take a minute.<//>`}
       ${a.state === "failed" && html`<p class="trouble">${a.why}</p>`}
+      ${a.state === "done" && a.left.length > 0 && html`<p class="soft">Not read, for lack of room: ${a.left.join(", ")}.</p>`}
       ${a.state === "done" && html`<div class="actions"><${Copy} text=${a.text}>Copy<//></div>`}
     </section>
   `;

@@ -199,3 +199,13 @@ test("remarks from a reader carry one quote and can become an edit", async () =>
   const id = app.checks.fix(f.id, "a");
   assert.equal(app.S().edits[id].ask, "Say why he never learned.");
 });
+
+test("a remark that suggests nothing can still become an edit", async () => {
+  const app = await desk({ seed: seed(), open: "a", reply: (p) => (p.includes("<look_for>") ? '<remark p="1.2"><quote>Kesh can’t swim.</quote><say>Nothing comes of it.</say></remark>' : "<replacement>Kesh can’t swim, and never told her.</replacement>") });
+  await app.checks.read(app.checks.readersOf("p").find((r) => !r.pairs), { docId: "a" });
+  const [f] = open(app);
+  assert.equal(f.fix, "");
+  const id = app.checks.fix(f.id, "a");
+  await until(() => app.S().edits[id].status === "ready", "the edit");
+  assert.match(app.S().edits[id].ask, /Nothing comes of it/);
+});

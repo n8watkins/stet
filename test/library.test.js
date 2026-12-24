@@ -154,3 +154,21 @@ test("the sample holds together", async () => {
   assert.equal(app.S().view, "text");
   assert.equal(app.library.docsOf(app.S().projectId).length, 3);
 });
+
+test("text from another window reaches a page where nothing has been typed yet", async () => {
+  const app = await desk({ seed: seed(), open: "d" });
+  const seen = [];
+  app.screen = { docId: "d", foreign: (changes) => seen.push(...changes) };
+  await app.db.update("docs/d", { text: TEXT.replace("Three", "Four"), rev: 1, by: "someone" });
+  await until(() => seen.length, "the change on the page");
+  const [c] = seen;
+  assert.equal(TEXT.slice(0, c.from) + c.insert + TEXT.slice(c.to), TEXT.replace("Three", "Four"));
+});
+
+test("a book is parted at its chapters, with or without a title of its own", () => {
+  const book = "# Chapter 1: Salt\n\nThe bell rang.\n\n# Chapter 2: Rope\n\nNobody came.";
+  const chapters = [["Chapter 1: Salt", "The bell rang."], ["Chapter 2: Rope", "Nobody came."]];
+  assert.deepEqual(readIn(book).map((d) => [d.title, d.text]), chapters);
+  assert.deepEqual(readIn(`# The Tin\n\n${book.replace(/^# /gm, "## ")}`).map((d) => [d.title, d.text]), chapters);
+  assert.deepEqual(readIn("# Chapter 1: Salt\n\nThe bell rang.").map((d) => [d.title, d.text]), [chapters[0]]);
+});

@@ -1,7 +1,7 @@
 // Projects and the documents in them: making, opening, ordering, throwing away.
 
 import { bytes } from "../engine/text.js";
-import { cleanImport, guessKind, splitChapters, takeTitle } from "../engine/markdown.js";
+import { cleanImport, guessKind, namesChapter, splitChapters, takeTitle } from "../engine/markdown.js";
 import { MOST_BYTES } from "./library.js";
 import { SAMPLE } from "./sample.js";
 
@@ -20,8 +20,10 @@ export function readIn(raw, name = "", { split = true } = {}) {
     const head = text.slice(0, Math.max(0, text.search(/\n[ \t]*\n/)));
     return [{ title: TITLE_LINE.exec(head)?.[1].replace(/[*_]/g, "").trim() || named, kind, text }];
   }
-  const got = takeTitle(cleanImport(raw));
-  const parts = split ? splitChapters(got.text) : [];
+  const all = cleanImport(raw);
+  const got = takeTitle(all);
+  // A book can open on its first chapter, with no title of its own.
+  const parts = split ? splitChapters(namesChapter(got.title) ? all : got.text) : [];
   if (parts.length) return parts.map((p) => ({ ...p, kind: "prose" }));
   return [{ title: got.title || named, kind, text: got.text }];
 }

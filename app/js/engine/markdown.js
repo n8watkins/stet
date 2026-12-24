@@ -97,6 +97,9 @@ export function guessKind(text, name = "") {
   return /^#{1,6}\s/m.test(text) || /\]\(https?:/.test(text) ? "post" : "prose";
 }
 
+/** Whether a heading names a chapter, a part or an act. */
+export const namesChapter = (title) => CHAPTER.test(title);
+
 /** A title found in the text: a first-line heading, which then leaves the body. */
 export function takeTitle(text) {
   const m = /^#[ \t]+(.+?)[ \t]*(?:\n+|$)/.exec(text);
