@@ -35,7 +35,35 @@ export function cleanImport(raw, kind = "prose") {
       return words ? `${head[1].trim()} ${words}` : "";
     })
     .join("\n");
-  return spread(s).replace(/\n{3,}/g, "\n\n").trim();
+  return chapters(spread(s).replace(/\n{3,}/g, "\n\n").trim());
+}
+
+const CHAPTER = /^(?:chapter|part|book|act|prologue|epilogue|interlude|afterword|foreword)\b/i;
+
+/** A line in bold that names a chapter becomes a heading, at the level the others use. */
+function chapters(s) {
+  const at = /^(#{1,3}) (?:chapter|part|act|prologue|epilogue)\b/im.exec(s);
+  const mark = at ? at[1] : "##";
+  return s.replace(/^\*\*([^*\n]{3,80})\*\*$(\n(?=[^\n]))?/gm, (line, words, tight) => (CHAPTER.test(words.trim()) ? `${mark} ${words.trim()}${tight ? "\n\n" : ""}` : line));
+}
+
+/**
+ * Split a long text at its chapter headings, for one document per chapter.
+ * Returns [] when there is nothing sensible to split at.
+ */
+export function splitChapters(text) {
+  const heads = lines(text).flatMap((l) => {
+    const m = /^(#{1,3}) +(.+?)\s*#*$/.exec(l.text);
+    return m ? [{ level: m[1].length, title: m[2].replace(/[*_]/g, ""), from: l.from, to: l.to }] : [];
+  });
+  const named = heads.filter((h) => CHAPTER.test(h.title));
+  const level = named.length >= 2 ? named[0].level : Math.min(...heads.map((h) => h.level));
+  const cuts = heads.filter((h) => h.level === level);
+  if (cuts.length < 2) return [];
+  const out = cuts.map((h, i) => ({ title: h.title, text: text.slice(h.to, cuts[i + 1]?.from ?? text.length).trim() }));
+  const lead = text.slice(0, cuts[0].from).trim();
+  if (lead.replace(/^#+ .*$/gm, "").trim()) out.unshift({ title: "Opening", text: lead });
+  return out;
 }
 
 /** Give each paragraph its blank line, whatever the source used. */

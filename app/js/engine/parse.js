@@ -168,8 +168,15 @@ const seconds = (s) => {
 
 export function readShots(reply) {
   const got = each(reply, "shot").map((s) => {
-    const line = each(s.body, "line")[0];
-    const said = clean(line?.body ?? "");
+    // One speaker's words can come back in several pieces; join them.
+    const said = [];
+    for (const l of each(s.body, "line")) {
+      const who = clean(l.attrs.who ?? "");
+      const words = clean(l.body);
+      if (!words) continue;
+      if (said.at(-1)?.who === who) said.at(-1).words += ` ${words}`;
+      else said.push({ who, words });
+    }
     return {
       p: idOf(s.attrs.p),
       who: names(field(s.body, "who")),
@@ -180,7 +187,7 @@ export function readShots(reply) {
       light: field(s.body, "light"),
       action: field(s.body, "action"),
       camera: field(s.body, "camera"),
-      line: said && line.attrs.who ? `${line.attrs.who}: ${said}` : said,
+      line: said.map((l) => (l.who ? `${l.who}: ${l.words}` : l.words)).join(" / "),
       sound: field(s.body, "sound"),
       seconds: seconds(field(s.body, "seconds")),
     };

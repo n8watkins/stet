@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyEdit, locate, mapPos, mapRange, smallestChange, standing } from "../app/js/engine/splice.js";
+import { applyEdit, locate, mapPos, mapRange, smallestChange, standing, anchorAt, fitIn } from "../app/js/engine/splice.js";
 
 const TEXT = "One stays.\n\nTwo changes here.\n\nThree stays.\n\nTwo is a common word.";
 const at = (part, from = TEXT.indexOf(part)) => ({ from, to: from + part.length, before: part });
@@ -113,4 +113,31 @@ test("a thousand random edits: the rest never moves", () => {
     assert.equal(r.text.slice(from + after.length), text.slice(to));
     text = r.text;
   }
+});
+
+test("locate: a spot with no words of its own is found by the words before it", () => {
+  const text = "One.\n\nTwo.\n\nThree.";
+  const pos = text.indexOf("\n\nThree");
+  const edit = { from: pos, to: pos, before: "", anchor: anchorAt(text, pos) };
+  assert.deepEqual(locate(text, edit), { from: pos, to: pos });
+  assert.deepEqual(locate("Zero.\n\n" + text, { ...edit, anchor: "Two." }), { from: pos + 7, to: pos + 7 });
+  assert.equal(locate("Two. Two.", { ...edit, anchor: "Two." }), null);
+});
+
+test("new text is padded to stand as its own paragraph, or to read on in a line", () => {
+  assert.equal(fitIn("One.\n\nTwo.", 4, "New."), "\n\nNew.");
+  assert.equal(fitIn("One.\n\nTwo.", 6, "New."), "New.\n\n");
+  assert.equal(fitIn("One.\n\nTwo.", 5, "New."), "\nNew.\n");
+  assert.equal(fitIn("", 0, "New."), "New.");
+  assert.equal(fitIn("One two.", 3, "and a half", true), " and a half");
+  assert.equal(fitIn("One two.", 4, "and a half", true), "and a half ");
+  assert.equal(fitIn("One two.", 7, ", three", true), ", three");
+});
+
+test("locate: words that stand twice are told apart by what led up to them", () => {
+  const text = "He nodded. Yes.\n\nShe waited. Yes.";
+  const from = text.lastIndexOf("Yes.");
+  const edit = { from, to: from + 4, before: "Yes.", anchor: "She waited. " };
+  assert.deepEqual(locate("New start.\n\n" + text, edit), { from: from + 12, to: from + 16 });
+  assert.equal(locate("New start.\n\n" + text, { ...edit, anchor: "" }), null);
 });

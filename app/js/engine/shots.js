@@ -4,7 +4,7 @@
 
 import { hash } from "./text.js";
 
-const stop = (s) => (s && !/[.!?]$/.test(s.trim()) ? `${s.trim()}.` : (s ?? "").trim());
+const stop = (s) => (s && !/[.!?…]["”’')\]]*$/.test(s.trim()) ? `${s.trim()}.` : (s ?? "").trim());
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
 
 /** The entry a shot means by a name, by any of its names. */

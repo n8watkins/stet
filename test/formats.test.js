@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readScript, scenes, speakers } from "../app/js/engine/fountain.js";
 import { sections, sectionAt, withLines } from "../app/js/engine/outline.js";
-import { cleanImport, guessKind, takeTitle, toPlain } from "../app/js/engine/markdown.js";
+import { splitChapters, cleanImport, guessKind, takeTitle, toPlain } from "../app/js/engine/markdown.js";
 
 const SCRIPT = `Title: The Tin
 Author: Nobody
@@ -94,7 +94,7 @@ test("import: a Google Docs export", () => {
 test("import: a Notion page", () => {
   const raw = `<page url="x"><properties>{"title":"T"}</properties><content>\n<b>Chapter 1</b><br />Rain fell.<p />\n<quote>Old song</quote>\n<i>Then</i> it stopped.\n</content></page>`;
   const got = cleanImport(raw);
-  assert.ok(got.startsWith("**Chapter 1**\nRain fell."), got);
+  assert.ok(got.startsWith("## Chapter 1\n\nRain fell."), got);
   assert.ok(got.includes("> Old song"));
   assert.ok(got.includes("*Then* it stopped."));
   assert.ok(!got.includes("<"));
@@ -129,4 +129,16 @@ test("plain text for X", () => {
     toPlain("## Why\n\nI **really** mean *it*, see [the post](https://x.test/a) and snake_case_name.\n\n* one"),
     "Why\n\nI really mean it, see the post (https://x.test/a) and snake_case_name.\n\n- one",
   );
+});
+
+test("import: a chapter title in bold becomes a heading, at the level the others use", () => {
+  const t = cleanImport("**Chapter One: Rain**\n\nIt rained.\n\n**Not a chapter**\n\n### Chapter Two\n\nIt stopped.");
+  assert.equal(t, "### Chapter One: Rain\n\nIt rained.\n\n**Not a chapter**\n\n### Chapter Two\n\nIt stopped.");
+});
+
+test("splitting a book into chapters", () => {
+  const book = "# The Tin\n\nFor nobody.\n\n## Chapter One\n\nA.\n\n### Later\n\nB.\n\n## Chapter Two\n\nC.";
+  assert.deepEqual(splitChapters(book).map((c) => [c.title, c.text]), [["Opening", "# The Tin\n\nFor nobody."], ["Chapter One", "A.\n\n### Later\n\nB."], ["Chapter Two", "C."]]);
+  assert.deepEqual(splitChapters("## Only one\n\nA"), []);
+  assert.deepEqual(splitChapters("No headings here."), []);
 });

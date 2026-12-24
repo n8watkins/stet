@@ -5,14 +5,29 @@
 
 import { blocks } from "./text.js";
 
-/** Where a change applies now, or null if its words are no longer there. */
-export function locate(text, { from, to, before }) {
+/**
+ * Where a change applies now, or null if its words are no longer there.
+ * A change that only adds text has no words of its own to look for, so it
+ * goes by `anchor`, the words that stood just before the spot.
+ */
+export function locate(text, { from, to, before, anchor = "" }) {
   const inside = Number.isInteger(from) && Number.isInteger(to) && from >= 0 && from <= to && to <= text.length;
-  if (inside && text.slice(from, to) === before) return { from, to };
-  if (!before) return null;
-  const first = text.indexOf(before);
-  if (first < 0 || text.indexOf(before, first + 1) >= 0) return null;
-  return { from: first, to: first + before.length };
+  if (inside && text.slice(from, to) === before && (before || !anchor || text.slice(0, from).endsWith(anchor))) return { from, to };
+  if (!before) {
+    const at = anchor.length > 3 ? only(text, anchor) : -1;
+    return at < 0 ? null : { from: at + anchor.length, to: at + anchor.length };
+  }
+  const first = only(text, before);
+  if (first >= 0) return { from: first, to: first + before.length };
+  // The same words stand in more than one place, so go by what led up to them.
+  const led = anchor ? only(text, anchor + before) : -1;
+  return led < 0 ? null : { from: led + anchor.length, to: led + anchor.length + before.length };
+}
+
+/** Where a string stands, if it stands there once and nowhere else. */
+function only(text, part) {
+  const at = text.indexOf(part);
+  return at >= 0 && text.indexOf(part, at + 1) < 0 ? at : -1;
 }
 
 /** The first lock that a change would break, or null. */
@@ -107,4 +122,22 @@ export function smallestChange(a, b) {
   let end = 0;
   while (end < max - from && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
   return { from, to: a.length - end, insert: b.slice(from, b.length - end) };
+}
+
+/** The words just before a spot, to find it again by. */
+export const anchorAt = (text, pos) => text.slice(Math.max(0, pos - 60), pos);
+
+/** Pad new text so it stands as a paragraph at a spot or, with `inline`, reads on in the line. */
+export function fitIn(text, pos, piece, inline = false) {
+  const before = text.slice(0, pos);
+  const after = text.slice(pos);
+  if (inline) {
+    const lead = before && !/[\s([{“‘"]$/.test(before) && !/^[\s,.;:!?)\]}”’…]/.test(piece) ? " " : "";
+    const tail = after && !/^[\s,.;:!?)\]}”’…]/.test(after) && !/\s$/.test(piece) ? " " : "";
+    return lead + piece + tail;
+  }
+  const lines = (n) => "\n".repeat(Math.max(0, 2 - n));
+  const lead = before.trim() ? lines(/\n*$/.exec(before)[0].length) : "";
+  const tail = after.trim() ? lines(/^\n*/.exec(after)[0].length) : "";
+  return lead + piece + tail;
 }

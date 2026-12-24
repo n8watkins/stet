@@ -1,4 +1,5 @@
 import test from "node:test";
+import { corrections } from "../app/js/engine/learn.js";
 import assert from "node:assert/strict";
 import { grow, lostFacts, sortFound } from "../app/js/engine/world.js";
 import { toBook, toFile, toHtml } from "../app/js/engine/export.js";
@@ -47,4 +48,14 @@ test("files", () => {
   assert.deepEqual(toFile({ title: "The Tin!", kind: "post", text: "Hi\n" }), { name: "the-tin.md", data: "# The Tin!\n\nHi\n" });
   assert.equal(toFile({ title: "", kind: "script", text: "INT. X - DAY" }).data, "Title: Untitled\n\nINT. X - DAY\n");
   assert.equal(toBook("B", [{ title: "1", kind: "prose", text: "a" }, { title: "2", kind: "prose", text: "b" }]).data, "# 1\n\na\n\n\n# 2\n\nb\n");
+});
+
+test("corrections: finds text Claude wrote that the writer reworded since", () => {
+  const doc = { id: "a", kind: "post", text: "Something else entirely about the weather in the north of the country.\n\nTests catch the bugs you thought of, and your users will happily catch the rest." };
+  const edits = [
+    { docId: "a", after: "Tests catch the bugs you thought of. Users, however, will inevitably catch the rest.", at: 2 },
+    { docId: "a", after: "Something else entirely about the weather in the north of the country.", at: 1 },
+    { docId: "gone", after: "Tests catch the bugs you thought of.", at: 3 },
+  ];
+  assert.deepEqual(corrections(edits, [doc]), [{ was: edits[0].after, now: "Tests catch the bugs you thought of, and your users will happily catch the rest." }]);
 });

@@ -50,7 +50,7 @@ export function paras(text, from, to, kind) {
  * with "free", the passage may be recast. A light change to several
  * paragraphs asks for only those that change, so the rest can't drift.
  */
-export function editPrompt({ doc, from, to, ask, keep, idea, touch = "light", held = [] }, items) {
+export function editPrompt({ doc, from, to, ask, keep, idea, last, touch = "light", held = [] }, items) {
   const passage = doc.text.slice(from, to);
   const list = paras(doc.text, from, to, doc.kind);
   const split = touch === "light" && list.length > 1;
@@ -97,10 +97,14 @@ the new passage
     rulesBox(items) +
     box("keep", keeps && `Still true of the passage afterwards:\n${keeps}`) +
     box("wider_change", idea && `This is one step of a larger change to the piece, which other paragraphs are getting too:\n${idea}`) +
+    lastTry(last) +
     box("change", ask) +
     `Make the change in <change>, in this passage, and make no other.\n${how.map((h) => `- ${h}`).join("\n")}\n\n${reply}`
   );
 }
+
+const lastTry = (last) =>
+  last?.after ? box("turned_down", `An earlier try, which the writer turned down:\n<try>\n${last.after}\n</try>\n${last.said ? `What they said about it: ${last.said}` : "They didn't say why, so do it differently."}`) : "";
 
 const LENGTH = {
   line: "One or two sentences.",
@@ -110,7 +114,7 @@ const LENGTH = {
 };
 
 /** Write something new at one spot. */
-export function writePrompt({ doc, ask, keep, length = "para" }, items) {
+export function writePrompt({ doc, ask, keep, last, length = "para" }, items) {
   const story = doc.kind === "prose" || doc.kind === "script";
   return (
     "A writer wants new text at one spot in a longer piece. A program will put your text in at that spot. Everything already there stays exactly as it is.\n\n" +
@@ -120,6 +124,7 @@ export function writePrompt({ doc, ask, keep, length = "para" }, items) {
     box("text_after", one(items, "after")) +
     rulesBox(items) +
     box("keep", keep) +
+    lastTry(last) +
     box("request", ask) +
     `Write what <request> asks for, to go at that spot. ${LENGTH[length] ?? LENGTH.para}
 - Read on from <text_before> and into <text_after> without repeating either of them.
@@ -268,7 +273,9 @@ export function worldPrompt({ marked, known = [], story = true }) {
     `Read ${story ? "a story" : "a piece of writing"} and list what its writer has to keep consistent, so it can be looked up later.\n\n` +
     box("text", marked) +
     box("already_listed", known.join("\n")) +
-    `${story ? "List the people, places, things, organisations and made-up terms that matter to the story or come up more than once." : "List the people, products, named things, terms the writer defines, and figures that the piece relies on."} For each, give the facts the text itself states. Copy the words that say so into the quote. Leave out guesses, themes and judgements. If something is already listed, give only facts that are missing there, under the same name.
+    `${story ? "List the people, places, things, organisations and made-up terms that come up more than once or that later events depend on. Leave out passers-by and anything mentioned once and never needed again." : "List the people, products, named things, terms the writer defines, and figures that the piece relies on."}
+
+For each, give the facts the writer would have to look up to avoid a mistake: age, family, work, home, what they own, how a thing works, what has happened to them and when. At most eight, most important first. Each fact must make sense read alone, so write “Leaves his bag at the shop in chapter 2”, not “left it there”. Give only what the text states, with no guesses, themes or judgements, and copy the words that say so into the quote. If something is already listed, give only facts that are missing there, under the same name.
 
 Reply with one of these for each and add nothing else. If there is nothing to add, reply <none/>.
 <entry type="person">

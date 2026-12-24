@@ -165,6 +165,13 @@ export function compose(pieces, skip = new Set()) {
   return pieces.map((p) => p.same ?? (skip.has(p.id) ? p.old : p.new)).join("");
 }
 
+/** The same edit as the smallest list of changes, in the old text's offsets. */
+export function asChanges(before, after, base = 0) {
+  return diff(before, after)
+    .filter((p) => p.same === undefined)
+    .map((p) => ({ from: base + p.at, to: base + p.at + p.old.length, insert: p.new }));
+}
+
 const alike = (s) => plain(s).toLowerCase();
 
 /** How many of a text's sentences are still there, word for word, in another. */

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { compose, diff, keptSentences, strays } from "../app/js/engine/diff.js";
+import { asChanges, compose, diff, keptSentences, strays } from "../app/js/engine/diff.js";
 
 const all = (pieces) => new Set(pieces.filter((p) => p.same === undefined).map((p) => p.id));
 const show = (pieces) => pieces.map((p) => (p.same !== undefined ? p.same : `[${p.old}|${p.new}]`)).join("");
@@ -104,4 +104,15 @@ test("strays: what changed outside the passage that was asked about", () => {
   const after = "The start is great. Fixed this one. The end is fine too.";
   const s = strays(before, after, { from, to });
   assert.deepEqual(s.map((p) => [p.old, p.new]), [["fine", "great"]]);
+});
+
+test("asChanges: small changes that add up to the new text", () => {
+  const before = "The shop opened in May. It sold bread. Nobody came.";
+  const after = "The shop opened in June. It sold bread and jam. Nobody came.";
+  const list = asChanges(before, after, 10);
+  let text = "0123456789" + before;
+  for (const c of [...list].reverse()) text = text.slice(0, c.from) + c.insert + text.slice(c.to);
+  assert.equal(text, "0123456789" + after);
+  assert.ok(list.length > 1 && list.every((c) => c.to - c.from < 12), JSON.stringify(list));
+  assert.deepEqual(asChanges("Same.", "Same."), []);
 });
