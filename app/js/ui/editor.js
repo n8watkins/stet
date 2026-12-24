@@ -17,17 +17,18 @@ const BREAK = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,}|#)[ \t
 const LINK = /!?\[([^\]\n]*)\]\([^()\s]*(?:\([^()\s]*\)[^()\s]*)*(?:\s+"[^"]*")?\)/y;
 
 class Sign extends WidgetType {
-  constructor(text, cls) {
+  constructor(text, cls, data = {}) {
     super();
-    Object.assign(this, { text, cls });
+    Object.assign(this, { text, cls, data });
   }
   eq(o) {
-    return o.text === this.text && o.cls === this.cls;
+    return o.text === this.text && o.cls === this.cls && JSON.stringify(o.data) === JSON.stringify(this.data);
   }
   toDOM() {
     const el = document.createElement("span");
     el.className = this.cls;
     el.textContent = this.text;
+    for (const [name, value] of Object.entries(this.data)) el.setAttribute(name, value);
     return el;
   }
   ignoreEvent() {
@@ -371,7 +372,7 @@ function build(state, list) {
     const from = Math.max(0, Math.min(m.from, end));
     const to = Math.max(from, Math.min(m.to, end));
     if (from < to) out.push(Decoration.mark({ class: m.cls, attributes: m.data ?? {} }).range(from, to));
-    else if (m.spot) out.push(Decoration.widget({ widget: new Sign("", `mk-spot ${m.cls}`), side: 1 }).range(from));
+    else if (m.spot) out.push(Decoration.widget({ widget: new Sign("", `mk-spot ${m.cls}`, m.data), side: 1 }).range(from));
   }
   return Decoration.set(out, true);
 }
@@ -385,7 +386,7 @@ const settles = StateEffect.define();
 const settlesUndo = invertedEffects.of((tr) => tr.effects.filter((e) => e.is(settles)).map((e) => settles.of({ id: e.value.id, on: !e.value.on })));
 
 /**
- * `on` holds the calls out: text(docId, text, changes), select({from,to}, chosen),
+ * `on` holds the calls out: text(docId, text, changes), select({from,to}, byHand),
  * settled(id, on), locked(lock), tap({edit, finding}), and menu() for the
  * buttons beside a selection. `locksOf(docId)` gives the locked lines.
  */
@@ -396,6 +397,7 @@ export function makeEditor({ on, locksOf }) {
   let kind = null;
   let dotsTimer;
   let pointerDown = false;
+  let picking = false;
   const fine = () => matchMedia("(pointer: fine)").matches;
 
   // A few buttons beside the selection, once it has stopped moving.
@@ -431,7 +433,7 @@ export function makeEditor({ on, locksOf }) {
     dotsField,
     menu,
     placeholder("Start writing, or paste something in."),
-    EditorView.contentAttributes.of({ spellcheck: "true", autocorrect: "on", autocapitalize: "sentences", "aria-label": "Text" }),
+    EditorView.contentAttributes.of(() => ({ spellcheck: "true", autocorrect: "on", autocapitalize: "sentences", "aria-label": "Text", ...(picking && { inputmode: "none" }) })),
     EditorState.changeFilter.of((tr) => {
       if (!tr.docChanged || tr.annotation(ours)) return true;
       let hit = null;
@@ -482,7 +484,7 @@ export function makeEditor({ on, locksOf }) {
       }
       if (u.selectionSet || u.docChanged || u.focusChanged) {
         const { from, to } = u.state.selection.main;
-        on.select({ from, to }, u.transactions.some((t) => t.isUserEvent("select")) && from < to);
+        on.select({ from, to }, u.transactions.some((t) => t.isUserEvent("select")) && (from < to || picking));
         if (u.selectionSet) offerMenu(u.view);
       }
     }),
@@ -496,6 +498,9 @@ export function makeEditor({ on, locksOf }) {
     view,
     get docId() {
       return docId;
+    },
+    get kind() {
+      return kind;
     },
     mount: (parent) => parent.appendChild(view.dom),
 
@@ -533,6 +538,13 @@ export function makeEditor({ on, locksOf }) {
       view.dispatch({ changes, annotations: [ours.of(true), Transaction.remote.of(true), Transaction.addToHistory.of(false)], filter: false });
     },
 
+    /** While picking, a tap on a phone chooses a paragraph and brings up no keyboard. */
+    pick(on) {
+      if (on === picking) return;
+      picking = on;
+      view.dispatch({});
+    },
+
     marks: (list) => view.dispatch({ effects: layMarks.of(list) }),
     /** Dots under everything that was left alone, for a moment. */
     dots(ranges, ms) {
@@ -549,6 +561,11 @@ export function makeEditor({ on, locksOf }) {
     collapse: () => view.dispatch({ selection: { anchor: view.state.selection.main.to } }),
     hideMenu: () => view.dispatch({ effects: setMenu.of(null) }),
     focus: () => view.focus(),
+    /** Put the cursor at the end, for a tap on the empty page below the text. */
+    end() {
+      view.dispatch({ selection: { anchor: view.state.doc.length }, scrollIntoView: true });
+      view.focus();
+    },
     find: () => openSearchPanel(view),
   };
 }

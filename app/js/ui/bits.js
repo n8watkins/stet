@@ -1,6 +1,7 @@
 // Small pieces used all over the page.
 
 import { diff, keptSentences } from "../engine/diff.js";
+import { toPlain } from "../engine/markdown.js";
 import { html, useEffect, useLayoutEffect, useMemo, useRef, useState } from "./use.js";
 
 export const cx = (...names) => names.filter(Boolean).join(" ");
@@ -10,6 +11,9 @@ export const short = (s, n = 90) => {
   const t = s.replace(/\s+/g, " ").trim();
   return t.length <= n ? t : `${t.slice(0, n).replace(/\s+\S*$/, "").replace(/[,;:.]$/, "")}…`;
 };
+
+/** A few of the writer's words, without their Markdown. */
+export const glimpse = (s, n) => short(toPlain(s.replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1")), n);
 
 const PATHS = {
   menu: "M3 5.5h14M3 10h14M3 14.5h14",
@@ -201,7 +205,17 @@ export function ago(at) {
   return `${new Date(at).toLocaleDateString([], { month: "short", day: "numeric", ...(d > 300 * DAY ? { year: "numeric" } : {}) })} at ${time}`;
 }
 
-const shown = (s) => s.replace(/\n/g, "\u200b\n");
+/** Bold and italics as they'll look. A mark whose other half is elsewhere stays in view. */
+function rich(s) {
+  const out = [];
+  let at = 0;
+  for (const m of s.matchAll(/\*\*(?=[^\s*])([^*\n]*[^\s*])\*\*|\*(?=[^\s*])([^*\n]*[^\s*])\*/g)) {
+    out.push(s.slice(at, m.index), m[1] ? html`<strong>${m[1]}</strong>` : html`<em>${m[2]}</em>`);
+    at = m.index + m[0].length;
+  }
+  return at ? [...out, s.slice(at)] : s;
+}
+const shown = (s) => rich(s.replace(/\n/g, "\u200b\n"));
 const soloBreak = (s) => /^\n+$/.test(s);
 
 /**
@@ -211,12 +225,12 @@ const soloBreak = (s) => /^\n+$/.test(s);
 export function Redline({ before, after, skip, onSkip, view = "marked", script = false }) {
   const pieces = useMemo(() => diff(before, after), [before, after]);
   const cls = cx("paper", script && "paper-script");
-  if (view === "before") return html`<div class=${cls}>${before || html`<i>Nothing was here.</i>`}</div>`;
-  if (view === "new") return html`<div class=${cls}>${pieces.map((p) => p.same ?? (skip?.has(p.id) ? p.old : p.new)).join("")}</div>`;
+  if (view === "before") return html`<div class=${cls}>${before ? rich(before) : html`<i>Nothing was here.</i>`}</div>`;
+  if (view === "new") return html`<div class=${cls}>${rich(pieces.map((p) => p.same ?? (skip?.has(p.id) ? p.old : p.new)).join("").replace(/^\n+|\n+$/g, ""))}</div>`;
   return html`
     <div class=${cls}>
       ${pieces.map((p) => {
-        if (p.same !== undefined) return p.same;
+        if (p.same !== undefined) return rich(p.same);
         const off = skip?.has(p.id);
         const body = html`
           ${p.old && html`<del>${soloBreak(p.old) ? "¶" : shown(p.old)}</del>`}${p.new && html`<ins>${soloBreak(p.new) ? "¶" : ""}${shown(p.new)}</ins>`}

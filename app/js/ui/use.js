@@ -18,7 +18,15 @@ export function use(select) {
   box.current.select = select;
   useLayoutEffect(() => {
     const look = (s) => {
-      if (!same(box.current.select(s), box.current.value)) redraw((n) => n + 1);
+      let now;
+      try {
+        now = box.current.select(s);
+      } catch {
+        // What this part shows is gone. Its parent hears of that too and is
+        // drawn first, which takes this part away before it's drawn again.
+        return redraw((n) => n + 1);
+      }
+      if (!same(now, box.current.value)) redraw((n) => n + 1);
     };
     look(app.store.get());
     return app.store.on(look);
