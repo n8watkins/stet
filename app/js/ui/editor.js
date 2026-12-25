@@ -542,7 +542,7 @@ export function makeEditor({ on, locksOf }) {
     /** Show a document. Each keeps its own undo history and place for as long as the page is open. */
     open(doc) {
       if (docId && docId !== doc.id) states.set(docId, { state: view.state, kind, top: scroller()?.scrollTop ?? 0 });
-      const was = docId === doc.id ? { state: view.state, kind, top: scroller()?.scrollTop ?? 0 } : states.get(doc.id);
+      const was = docId === doc.id && kind ? { state: view.state, kind, top: scroller()?.scrollTop ?? 0 } : states.get(doc.id);
       let state = was?.kind === doc.kind ? was.state : null;
       if (!state) state = create(doc);
       else if (state.doc.toString() !== doc.text) {

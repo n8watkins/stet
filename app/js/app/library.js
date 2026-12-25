@@ -362,7 +362,7 @@ export function makeLibrary(store, { say = () => {}, onForeign = () => {}, wait 
     const all = [...writers.values()];
     const texts = [...live.values()];
     const stuck = texts.some((l) => l.long) ? TOO_LONG : (all.find((w) => w.stuck)?.stuck ?? "");
-    const saving = stuck ? "stuck" : all.length || texts.some((l) => l.held || l.due) ? "saving" : "saved";
+    const saving = stuck ? "stuck" : all.length || texts.some((l) => l.dirty || l.due) ? "saving" : "saved";
     if (store.get().saving !== saving || store.get().stuck !== stuck) store.set({ saving, stuck });
   }
 
@@ -424,6 +424,7 @@ export function makeLibrary(store, { say = () => {}, onForeign = () => {}, wait 
     clearTimeout(l.show);
     l.show = setTimeout(sync, SHOW_AFTER);
     later(id, SAVE_AFTER);
+    status();
   }
 
   function later(id, ms) {
@@ -471,8 +472,7 @@ export function makeLibrary(store, { say = () => {}, onForeign = () => {}, wait 
     const body = { text: l.text, locks: l.locks, ...by, past: l.past.slice(0, PAST), at: Date.now() };
     l.long = weigh({ ...d, ...body }) > MOST_BYTES;
     // Until the saved copy has been read, there's no telling what this would write over.
-    l.held = unsure.has("docs");
-    if (l.long || l.held) {
+    if (l.long || unsure.has("docs")) {
       keepCopy(id, { text: l.text });
       return status();
     }

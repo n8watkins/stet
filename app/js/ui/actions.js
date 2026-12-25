@@ -2,7 +2,7 @@
 
 import { tighten } from "../engine/text.js";
 import { toBook, toFile, toHtml, toWords } from "../engine/export.js";
-import { aimOf, isScope } from "../app/aim.js";
+import { aimAgain, aimOf, homeOf, isScope } from "../app/aim.js";
 import { newId } from "../app/store.js";
 import { app, get, say, set } from "./use.js";
 
@@ -33,9 +33,9 @@ export function jump({ docId, from, to }) {
 export function fill(patch) {
   app.here();
   const s = get();
-  const doc = app.library.doc(s.docId);
+  const doc = app.library.doc(homeOf(s.draft, s.docs, s.docId));
   if (!doc) return;
-  const was = s.draft.at;
+  const was = s.draft.docId === doc.id ? s.draft.at : null;
   const next = { ...s.draft, ...patch, docId: doc.id };
   if (!next.ask.trim()) next.at = null;
   else if (!next.at || ["mode", "scope", "inline"].some((k) => k in patch)) {
@@ -45,6 +45,20 @@ export function fill(patch) {
   }
   set({ draft: next });
 }
+
+/** Point a half-written request at the document that's open, where the cursor is. */
+export function askHere() {
+  const { draft, docId, sel } = get();
+  set({ draft: { ...aimAgain(app.library.doc(docId), { ...draft, docId, at: null, scope: null }, sel), use: {} } });
+}
+
+/** Move the keyboard to what the sheet shows now, if what it was on has gone. */
+export const refocus = () =>
+  later(() => {
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const sheet = document.getElementById("sheet");
+    (sheet?.querySelector("h2[tabindex]") ?? sheet)?.focus({ preventScroll: true });
+  });
 
 /** Go to the form, for a change, some new text or a question. */
 export function begin(mode) {

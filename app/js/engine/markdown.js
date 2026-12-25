@@ -35,6 +35,8 @@ export function cleanImport(raw, kind = "prose") {
     .replace(/[ \t]+$/gm, "");
   s = lines(s)
     .map(({ text }) => {
+      // Some writers mark a scene break with one star.
+      if (/^ {0,3}\*$/.test(text)) return "* * *";
       const head = /^( {0,3}#{1,6})[ \t]+(.*)$/.exec(text);
       // Marks with nothing between them go, apart from a scene break. Four stars are an empty bold.
       if (!head) return /^\s*[*_][*_\s]*$/.test(text) && (!BREAK.test(text) || /^\s*\*\*\s*\*\*$/.test(text)) ? "" : text;

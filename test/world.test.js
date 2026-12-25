@@ -69,7 +69,7 @@ test("a scene is drawn up as shots, and one shot changes without the others", as
   const [a, b] = shots();
   assert.equal(b.line, "ODILE: You’re late.");
   const was = await app.board.change(a.id, "From below");
-  assert.equal(was.angle, "eye level");
+  assert.deepEqual(was, { angle: "eye level" });
   assert.equal(shots()[0].angle, "low");
   assert.equal(shots()[0].picture, a.picture);
   assert.deepEqual(shots()[1], b);
@@ -103,8 +103,14 @@ test("a shot is out of date once its scene has changed, or is gone", async () =>
   assert.match(app.board.stale(list[0].shots[0], list[0], known), /scene has changed/);
   set("INT. TICKET HUT - NIGHT", "INT. BOAT SHED - NIGHT");
   const after = app.board.scenesOf(app.library.doc(script.id));
-  assert.equal(after.lost.length, 2);
-  assert.match(app.board.stale(after.lost[0], null, known), /gone/);
+  assert.equal(after.lost.length, 0, "a renamed scene keeps its shots");
+  assert.match(app.board.stale(after.list[0].shots[0], after.list[0], known), /scene has changed/);
+  app.board.stands(after.list[0].shots[0], after.list[0]);
+  const held = app.board.scenesOf(app.library.doc(script.id)).list[0];
+  assert.equal(held.shots.length, 2, "saying one still holds keeps the others with it");
+  assert.equal(app.board.stale(held.shots[0], held, known), "");
+  assert.match(app.board.stale(held.shots[1], held, known), /scene has changed/);
+  assert.match(app.board.stale(held.shots[1], null, known), /gone/);
   assert.ok(text);
 });
 

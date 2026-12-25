@@ -32,9 +32,23 @@ export function makeBoard({ store, library, desk, say }) {
         return { ...s, key, shots: shotsOf(doc.id, key) };
       });
     const known = new Set(list.map((s) => s.key));
-    const lost = shotsOf(doc.id).filter((s) => !known.has(s.scene));
+    let lost = shotsOf(doc.id).filter((s) => !known.has(s.scene));
+    // A scene that was renamed, or whose first words changed, is still in the
+    // same place, and a shot's order says which place it was drawn for.
+    for (const s of list) {
+      if (s.shots.length) continue;
+      const from = lost.find((x) => Math.floor(x.order / 1000) === s.i)?.scene;
+      s.shots = lost.filter((x) => x.scene === from);
+      lost = lost.filter((x) => x.scene !== from);
+    }
     return { list, lost };
   }
+  /** A scene's shots, whatever the scene was called when they were drawn. */
+  const shotsIn = (doc, scene) => scenesOf(doc).list.find((s) => s.key === scene.key)?.shots ?? [];
+  /** Put a scene's shots under the name it has now, all of them at once. */
+  const settle = (doc, scene) => {
+    for (const s of shotsIn(doc, scene)) if (s.scene !== scene.key) library.put(`shots/${s.id}`, { scene: scene.key });
+  };
 
   /** Draw a scene up as shots, in place of any it had. */
   async function draw(docId, scene, ask = "") {
@@ -53,7 +67,7 @@ export function makeBoard({ store, library, desk, say }) {
       return 0;
     }
     const known = look(doc.projectId);
-    for (const s of shotsOf(docId, scene.key)) library.remove(`shots/${s.id}`);
+    for (const s of shotsIn(library.doc(docId), scene)) library.remove(`shots/${s.id}`);
     const start = scene.i * 1000;
     got.forEach(({ p, ...s }, i) => library.add("shots", { projectId: doc.projectId, docId, scene: scene.key, sceneHash: scene.hash, order: start + i, picture_id: "", ...s, lookKey: lookKey(s, known) }));
     return got.length;
@@ -82,7 +96,7 @@ export function makeBoard({ store, library, desk, say }) {
       return null;
     }
     if (!S().shots[id]) return null;
-    const was = Object.fromEntries([...Object.keys(got), "lookKey"].map((k) => [k, S().shots[id][k] ?? ""]));
+    const was = Object.fromEntries([...Object.keys(got), ...("who" in got || "where" in got ? ["lookKey"] : [])].map((k) => [k, S().shots[id][k] ?? ""]));
     keep(id, got);
     return was;
   }
@@ -91,11 +105,13 @@ export function makeBoard({ store, library, desk, say }) {
 
   /** The writer has looked at a shot and it still holds. */
   function stands(shot, scene) {
+    if (scene) settle(library.doc(shot.docId), scene);
     library.put(`shots/${shot.id}`, { sceneHash: scene?.hash ?? shot.sceneHash, lookKey: lookKey(shot, look(shot.projectId)) });
   }
 
   function add(docId, scene, after) {
     const doc = library.doc(docId);
+    settle(doc, scene);
     const list = shotsOf(docId, scene.key);
     const i = after ? list.findIndex((s) => s.id === after.id) : list.length - 1;
     const order = !list.length ? scene.i * 1000 : i + 1 < list.length ? (list[i].order + list[i + 1].order) / 2 : list[i].order + 1;

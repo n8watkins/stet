@@ -45,10 +45,11 @@ export function App() {
 const Opening = ({ slow }) => html`<div class="opening"><p class="wordmark">stet</p><p>${slow ? "Still opening your work. This is taking longer than usual." : "Opening your work"}</p></div>`;
 
 function Notices({ trouble, saves }) {
-  const { ai, paused } = use((s) => ({ ai: s.ai, paused: s.paused }));
+  const { ai, paused, left } = use((s) => ({ ai: s.ai, paused: s.paused, left: s.left }));
   return html`
     ${trouble && html`<p class="notice grave">${trouble}</p>`}
     ${!trouble && !saves && html`<p class="notice grave">Nothing is being saved. Copy your text out before you close this page.</p>`}
+    ${left.map((x) => html`<p class="notice grave" key=${x.id}>There’s another copy of “${x.title || "Untitled"}” that couldn’t be put in History. <button type="button" class="link" onClick=${() => copyText(x.text, "Copied.")}>Copy its text</button> <button type="button" class="link" onClick=${() => app.library.letGo(x.id)}>Let it go</button></p>`)}
     ${ai === "off" && html`<p class="notice">Claude can’t answer from this page right now. Reload it and choose Allow when it asks. Writing, notes and rules still work.</p>`}
     ${paused && html`<p class="notice">${paused.reason === "usage_limit" ? "You’ve reached your Claude usage limit. What’s waiting stays here until you carry on." : "Claude is taking too many requests from this page. Give it a minute."} <button type="button" class="link" onClick=${() => app.desk.queue.resume()}>Carry on</button></p>`}
   `;
@@ -104,7 +105,7 @@ function Asking() {
   }, [q]);
   if (!q) return null;
   const close = () => set({ asking: null });
-  return html`<dialog ref=${box} class="asking-box" onClose=${close}><p>${q.text}</p><div class="actions"><button type="button" class="primary grave" onClick=${() => (close(), q.act())}>${q.yes}</button><button type="button" class="quiet" onClick=${close}>Cancel</button></div></dialog>`;
+  return html`<dialog ref=${box} class="asking-box" onClose=${close}><p>${q.text}</p><div class="actions"><button type="button" class="primary grave" onClick=${() => (box.current.close(), q.act())}>${q.yes}</button><button type="button" class="quiet" autofocus onClick=${() => box.current.close()}>Cancel</button></div></dialog>`;
 }
 
 const TABS = [{ id: "change", label: "Change" }, { id: "checks", label: "Checks" }, { id: "context", label: "Context" }];
@@ -135,7 +136,7 @@ function Sheet({ name }) {
   const box = useRef();
   useEffect(() => box.current?.scrollTo(0, 0), [name, showing]);
   const Inside = SHEETS[name];
-  return html`<aside class=${`sheet ${name}`} id="sheet" ref=${box} aria-label=${TABS.find((t) => t.id === name).label}><${Inside} key=${name} /></aside>`;
+  return html`<aside class=${`sheet ${name}`} id="sheet" tabindex="-1" ref=${box} aria-label=${TABS.find((t) => t.id === name).label}><${Inside} key=${name} /></aside>`;
 }
 
 /** With a finger there's no room beside a selection, so its buttons sit at the foot of the page. */

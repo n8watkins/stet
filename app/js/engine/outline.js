@@ -57,17 +57,31 @@ export function sectionAt(list, pos) {
 
 /**
  * The outline with a line on what each part says, where one has been written.
- * A line written for older text is marked `old`.
+ * A line belongs to the part it was written for, or else to the one with the
+ * same title, or else to the one in the same place, since a part without a
+ * heading goes by its first words and those change. A line written for older
+ * text is marked `old`, and one the writer wrote is marked `mine`.
  */
 export function withLines(list, lines = []) {
-  const byHash = new Map(lines.map((l) => [l.hash, l]));
-  const byTitle = new Map(lines.map((l) => [l.title, l]));
+  const left = new Set(lines);
+  const got = new Map();
+  const place = (l) => l.i ?? (lines.length === list.length ? lines.indexOf(l) : -1);
+  for (const test of [(l, s) => l.hash === s.hash && l.title === s.title, (l, s) => l.hash === s.hash, (l, s) => l.title === s.title && place(l) === s.i, (l, s) => l.title === s.title, (l, s) => place(l) === s.i]) {
+    for (const s of list) {
+      const l = !got.has(s) && [...left].find((x) => test(x, s));
+      if (!l) continue;
+      got.set(s, l);
+      left.delete(l);
+    }
+  }
   return list.map((s) => {
-    const exact = byHash.get(s.hash);
-    const near = exact ?? byTitle.get(s.title);
-    return { ...s, line: near?.line ?? "", old: Boolean(near && !exact) };
+    const l = got.get(s);
+    return { ...s, line: l?.line ?? "", mine: Boolean(l?.mine), old: Boolean(l && l.hash !== s.hash), for: l?.hash ?? s.hash };
   });
 }
+
+/** The lines of an outline as they're saved. */
+export const linesOf = (parts) => parts.filter((p) => p.line).map((p) => ({ title: p.title, hash: p.for, line: p.line, i: p.i, ...(p.mine && { mine: true }) }));
 
 /** How far in each section sits: the number of larger headings it is under. */
 export function depths(parts) {

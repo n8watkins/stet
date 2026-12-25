@@ -26,16 +26,24 @@ export function History() {
   const chosen = list?.find((v) => v.id === open);
   const keep = async (e) => {
     e.preventDefault();
-    const id = await app.library.keepVersion(doc.id, name.trim() || "Kept by you", { named: true }).catch(() => null);
-    say(id ? "Kept. It stays here until you delete it." : "There’s nothing to keep yet.");
-    setName("");
+    try {
+      const id = await app.library.keepVersion(doc.id, name.trim() || "Kept by you", { named: true });
+      say(id ? "Kept. It stays here until you delete it." : "There’s nothing to keep yet.");
+      setName("");
+    } catch {
+      say("That couldn’t be kept. Try again in a moment.");
+    }
     load();
   };
   const goBack = async (v) => {
-    await app.library.keepVersion(doc.id, "Before going back to an older version").catch(() => {});
+    const kept = await app.library.keepVersion(doc.id, "Before going back to an older version").then(() => true, () => false);
+    if (!kept) return say("What you have now couldn’t be kept in History, so nothing was changed. Try again in a moment.");
+    const locks = app.library.doc(doc.id).locks.length;
     app.replace(doc.id, v.text);
+    app.library.sync();
+    const gone = locks - app.library.doc(doc.id).locks.length;
     set({ view: "text" });
-    say("The older text is back. What you had is in History.");
+    say(`The older text is back. What you had is in History.${gone ? ` ${plural(gone, "locked line")} ${gone === 1 ? "isn’t" : "aren’t"} in the older text, so ${gone === 1 ? "that lock is" : "those locks are"} gone.` : ""}`);
   };
   const undo = (e) => {
     app.library.sync();

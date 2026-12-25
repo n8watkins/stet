@@ -3,7 +3,7 @@
 
 import { countWords } from "../engine/text.js";
 import { gather, weigh } from "../engine/context.js";
-import { aimOf, isWide, modeOf } from "../app/aim.js";
+import { aimOf, homeOf, isWide, modeOf } from "../app/aim.js";
 import { anchorAt } from "../engine/splice.js";
 import { fill } from "./actions.js";
 import { Copy, Tick, cx, num, plural } from "./bits.js";
@@ -41,7 +41,7 @@ function Group({ id, items }) {
 }
 
 export function Receipt() {
-  const now = use((s) => ({ doc: s.docs[s.docId], draft: s.draft, sel: s.sel, rules: s.rules, entries: s.entries }));
+  const now = use((s) => ({ doc: s.docs[homeOf(s.draft, s.docs, s.docId)], draft: s.draft, sel: s.sel, rules: s.rules, entries: s.entries }));
   const [last, settle] = useState(now);
   const [open, setOpen] = useState(false);
   const [exact, setExact] = useState(false);

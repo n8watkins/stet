@@ -151,6 +151,7 @@ export function fitIn(text, pos, piece, inline = false) {
     const tail = after && !/^[\s,.;:!?)\]}”’…]/.test(after) && !/\s$/.test(piece) ? " " : "";
     return lead + piece + tail;
   }
+  piece = piece.replace(/^\n+|\n+$/g, "");
   const lines = (n) => "\n".repeat(Math.max(0, 2 - n));
   const lead = before.trim() ? lines(/\n*$/.exec(before)[0].length) : "";
   const tail = after.trim() ? lines(/^\n*/.exec(after)[0].length) : "";

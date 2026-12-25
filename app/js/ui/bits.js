@@ -159,6 +159,12 @@ export function Menu({ label, icon = "more", text, items, align = "right", class
       removeEventListener("keydown", away, true);
     };
   }, [open]);
+  const pick = (i) => {
+    // The item goes with the menu, so the keyboard goes back to what opened it.
+    box.current?.querySelector("button")?.focus({ preventScroll: true });
+    setOpen(false);
+    i.act();
+  };
   const walk = (e) => {
     const by = { ArrowDown: 1, ArrowUp: -1 }[e.key];
     if (!by) return;
@@ -174,7 +180,7 @@ export function Menu({ label, icon = "more", text, items, align = "right", class
       ${open && html`
         <ul class=${`menu-list from-${align}`} onKeyDown=${walk}>
           ${items.filter(Boolean).map((i) => i.line ? html`<li class="menu-line" key=${i.line} role="separator"></li>` : html`
-            <li key=${i.label}><button type="button" class=${cx(i.on && "on", i.grave && "grave")} onClick=${() => { setOpen(false); i.act(); }}>${i.label}${i.note && html`<small>${i.note}</small>`}</button></li>
+            <li key=${i.label}><button type="button" class=${cx(i.on && "on", i.grave && "grave")} onClick=${() => pick(i)}>${i.label}${i.note && html`<small>${i.note}</small>`}</button></li>
           `)}
         </ul>
       `}

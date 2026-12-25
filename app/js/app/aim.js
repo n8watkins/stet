@@ -56,6 +56,9 @@ export function spotAt(doc, sel, inline) {
   return { from: at, to: at };
 }
 
+/** The document a request is about. Once something is typed it stays there, whatever is opened to read. */
+export const homeOf = (draft, docs, docId) => (draft.ask.trim() && docs[draft.docId] ? draft.docId : docId);
+
 /** With nothing written yet there is nothing to change, only something to write. */
 export const modeOf = (doc, draft) => (draft.mode === "change" && !doc.text.trim() ? "write" : draft.mode);
 
@@ -65,10 +68,11 @@ export const modeOf = (doc, draft) => (draft.mode === "change" && !doc.text.trim
  * paragraph still means the whole paragraph if it has grown since.
  */
 export function aimOf(doc, draft, sel) {
-  const from = draft.at ?? sel;
+  const at = draft.docId && draft.docId !== doc.id ? null : draft.at;
+  const from = at ?? sel;
   if (modeOf(doc, draft) === "write") return { scope: draft.inline ? "cursor" : "after", ...spotAt(doc, from, draft.inline) };
-  if (draft.at?.scope === "selection") return draft.at;
-  return aimAt(doc, from, draft.at?.scope ?? draft.scope);
+  if (at?.scope === "selection" && at.from < at.to) return at;
+  return aimAt(doc, from, at?.scope ?? draft.scope);
 }
 
 /**

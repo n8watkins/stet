@@ -88,6 +88,12 @@ const Rows = ({ list, scene, known, jobs }) => html`
 
 const FIELDS = { who: "who’s in it", where: "place", size: "size", angle: "angle", picture: "picture", light: "light", action: "action", camera: "camera", line: "words", sound: "sound", seconds: "length" };
 
+const NO_PICTURE = {
+  unsupported_type: "That kind of picture can’t be saved here. Use a JPEG or PNG.",
+  too_large: "That picture is over 32 MB. Use a smaller one.",
+  quota_or_state: "There’s no room left for pictures on this page. Take some out of other shots first.",
+};
+
 function Shot({ s, n, scene, known, busy }) {
   const pictures = use((st) => Boolean(st.can.pictures));
   const [more, setMore] = useState(false);
@@ -103,7 +109,7 @@ function Shot({ s, n, scene, known, busy }) {
     const was = await app.board.change(s.id, ask.trim());
     if (!was) return;
     setAsk("");
-    const names = Object.keys(was).map((k) => FIELDS[k]).join(", ");
+    const names = Object.keys(was).map((k) => FIELDS[k]).filter(Boolean).join(", ");
     say(names ? `Shot ${n} changed: ${names}.` : `Shot ${n} was left as it is.`, names ? { label: "Undo", act: () => app.library.put(`shots/${s.id}`, was) } : null);
   };
   const upload = async (file) => {
@@ -112,7 +118,7 @@ function Shot({ s, n, scene, known, busy }) {
       const { id } = await app.pictures.upload(file, { type: file.type });
       keep({ picture_id: id });
     } catch (error) {
-      say(error?.code === "unsupported_type" && error.message ? error.message : "That picture couldn’t be saved. Try a JPEG or PNG.");
+      say(NO_PICTURE[error?.code] ?? "That picture couldn’t be saved. Try again in a moment.");
     }
   };
   return html`
@@ -135,7 +141,7 @@ function Shot({ s, n, scene, known, busy }) {
       <div class="shot-sound"><span class="cell-name">Words and sound</span>${cell("line", "Words spoken", "No words", { class: "line" })}${cell("sound", "Sound", "No sound noted")}</div>
       <div class="shot-seconds"><input type="number" min="1" max="60" step="1" value=${s.seconds} aria-label=${`Seconds for shot ${n}`} onChange=${(e) => keep({ seconds: Math.min(60, Math.max(1, Math.round(+e.currentTarget.value) || 1)) })} /><span class="cell-name">seconds</span></div>
       <div class="shot-foot">
-        ${stale && html`<p class="stale">${stale} <button type="button" class="link" onClick=${() => app.board.stands(s, scene)}>It still holds</button></p>`}
+        ${stale && html`<p class="stale">${stale}${scene && html` <button type="button" class="link" onClick=${() => app.board.stands(s, scene)}>It still holds</button>`}</p>`}
         ${busy ? html`<${Working}>Changing this shot only<//>` : asking
           ? html`<form class="shot-ask" onSubmit=${change}><${Grow} value=${ask} onInput=${setAsk} aria-label=${`What to change in shot ${n}`} placeholder="From below, and closer" onKeyDown=${(e) => e.key === "Enter" && !e.shiftKey && change(e)} /><button type="submit" class="primary small">Change it</button><button type="button" class="quiet small" onClick=${() => setAsking(false)}>Cancel</button></form>`
           : html`<div class="shot-actions">

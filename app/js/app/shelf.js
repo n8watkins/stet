@@ -9,7 +9,8 @@ const TITLE_LINE = /^title:[ \t]*(.+)$/im;
 
 /**
  * What a pasted text or a file would become: [{ title, kind, text }], one for
- * each chapter if `split` is on and there are any.
+ * each chapter if `split` is on and there are any. The first then has the
+ * name of the whole in `book`, if it had one.
  */
 export function readIn(raw, name = "", { split = true } = {}) {
   const kind = guessKind(raw, name);
@@ -23,7 +24,7 @@ export function readIn(raw, name = "", { split = true } = {}) {
   const got = takeTitle(all);
   // A book can open on its first chapter, with no title of its own.
   const parts = split ? splitChapters(namesChapter(got.title) ? all : got.text) : [];
-  if (parts.length) return parts.map((p) => ({ ...p, kind: "prose" }));
+  if (parts.length) return parts.map((p, i) => ({ ...p, kind: "prose", ...(!i && got.title && !namesChapter(got.title) && { book: got.title }) }));
   return [{ title: got.title || named, kind, text: got.text }];
 }
 
@@ -60,7 +61,9 @@ export function makeShelf({ store, library }) {
     const moved = s.docId !== docId;
     store.set({
       docId, projectId: doc.projectId, view, navOpen: false,
-      ...(moved && { showing: null, report: null, sel: { from: 0, to: 0 }, draft: { ...s.draft, docId, at: null, scope: null, use: {} } }),
+      ...(moved && { showing: null, report: null, sel: { from: 0, to: 0 } }),
+      // A request that's half written stays with the text it's about.
+      ...(moved && !s.draft.ask.trim() && { draft: { ...s.draft, docId, at: null, scope: null, use: {} } }),
       ...(moved && s.answer?.state !== "working" && { answer: null }),
       ...(s.projectId !== doc.projectId && { found: null, learned: null }),
     });

@@ -87,10 +87,8 @@ export function explain(error) {
       return "Claude sent nothing back. Try asking for less at once.";
     case "unreadable":
       return "The answer came back in a form that couldn’t be used safely, so nothing was changed. Try again.";
-    case "too_much":
-      return "That’s too long for one change. Pick a smaller part.";
     case "moved":
-      return "This passage has changed since you asked, so there’s nowhere to put the answer.";
+      return "This passage has changed since you asked, so the answer no longer fits it. Try again to ask about it as it reads now.";
     default:
       return "The connection to Claude failed. Nothing was changed. Try again.";
   }

@@ -1,11 +1,11 @@
 // Reading that goes on after a change, and readers the writer can call on.
 // They only ever leave findings. They never touch the text.
 
-import { countWords } from "../engine/text.js";
+import { bytes, countWords } from "../engine/text.js";
 import { checkPrompt, label, mapPrompt, readPrompt } from "../engine/prompts.js";
 import { readConflicts, readMap, readRemarks } from "../engine/parse.js";
 import { fit, pairKey, stillThere, verify } from "../engine/findings.js";
-import { sections, withLines } from "../engine/outline.js";
+import { linesOf, sections, withLines } from "../engine/outline.js";
 import { keptSentences } from "../engine/diff.js";
 import { explain } from "../platform/claude.js";
 import { ROOM } from "./desk.js";
@@ -81,12 +81,14 @@ export function makeChecks({ store, library, desk, say, settle = SETTLE }) {
     const { text, at } = label(docs);
     const known = Object.values(S().findings).filter((f) => f.projectId === projectId);
     const settled = known.filter((f) => f.status === "left").map((f) => `${f.title || f.why} (“${f.a.quote}”${f.b ? ` and “${f.b.quote}”` : ""})`);
+    // Many changes at once share the room there is, so the request still fits.
+    const most = Math.max(200, Math.min(4000, Math.floor(8000 / Math.max(1, all.length))));
     const marked = all.map((c) => {
       const doc = docs.find((d) => d.id === c.docId);
       const found = c.after.trim() ? (doc?.text.indexOf(c.after.trim()) ?? -1) : -1;
       const pos = found < 0 ? c.from : found;
       const p = [...at].find(([, v]) => v.docId === c.docId && pos <= v.to)?.[0] ?? "";
-      return { p, before: c.before.trim().slice(0, 4000), after: c.after.trim().slice(0, 4000) };
+      return { p, before: c.before.trim().slice(0, most), after: c.after.trim().slice(0, most) };
     });
     const ask = { marked: text, facts: desk.factsFor(projectId, text), settled, brief: reader.brief, notRead: left.length ? `Left out for lack of room: ${left.map((d) => d.title || "Untitled").join(", ")}` : "" };
     const r = await desk.run({
@@ -181,9 +183,9 @@ export function makeChecks({ store, library, desk, say, settle = SETTLE }) {
     const doc = library.doc(docId);
     let room = ROOM;
     const parts = withLines(sections(doc.text, doc.kind), doc.map)
-      .filter((s) => s.words > 3 && (all || !s.line || s.old))
+      .filter((s) => s.words > 3 && !s.mine && (all || !s.line || s.old))
       .map((s) => ({ ...s, text: doc.text.slice(s.from, s.to) }))
-      .filter((s) => (room -= s.text.length) > 0);
+      .filter((s) => (room -= bytes(s.text) * 1.08 + 80) > 0);
     if (!parts.length) return 0;
     const r = await desk.run({ kind: "map", label: "A line on each part", rank: 1, key: `map:${docId}`, about: { docId }, prompt: mapPrompt({ doc, parts }) });
     const lines = r.ok ? readMap(r.value, parts) : null;
@@ -194,18 +196,12 @@ export function makeChecks({ store, library, desk, say, settle = SETTLE }) {
     }
     const now = library.doc(docId);
     if (!now) return 0;
-    const old = now.map ?? [];
-    const used = new Set();
-    const take = (list, test) => {
-      const l = list.find((x) => !used.has(x) && test(x));
-      if (l) used.add(l);
-      return l;
-    };
-    const map = sections(now.text, now.kind)
-      .map((s) => take(lines, (l) => l.hash === s.hash) ?? take(old, (l) => l.hash === s.hash) ?? take(lines, (l) => l.title === s.title) ?? take(old, (l) => l.title === s.title))
-      .filter(Boolean)
-      .map(({ title, hash, line }) => ({ title, hash, line }));
-    library.put(`docs/${docId}`, { map });
+    const shape = sections(now.text, now.kind);
+    const had = withLines(shape, now.map);
+    // A line the writer wrote stays theirs, however old it is.
+    const got = withLines(shape, lines.map((l) => ({ ...l, i: -1 })));
+    const best = got.map((g, i) => (g.line && !had[i].mine && (!had[i].line || had[i].old) ? g : had[i]));
+    library.put(`docs/${docId}`, { map: linesOf(best) });
     return lines.length;
   }
 

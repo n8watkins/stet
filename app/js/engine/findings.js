@@ -1,7 +1,7 @@
 // Turning a checker's claims into findings a writer can trust: the words it
 // quotes must be in the text, or the finding is dropped.
 
-import { blocks, findQuote, hash, plain, wordsOf } from "./text.js";
+import { bytes, blocks, findQuote, hash, plain, wordsOf } from "./text.js";
 
 /** Find quoted words, looking first where the checker said they were. */
 export function resolve(place, docs, at) {
@@ -87,7 +87,7 @@ function closest(docs, about) {
  * they don't all fit, the ones closest to `about` are taken.
  */
 export function fit(docs, limit, first = [], about = "") {
-  const size = (d) => d.text.length * 1.08 + 80;
+  const size = (d) => bytes(d.text) * 1.08 + 80;
   if (docs.reduce((n, d) => n + size(d), 0) <= limit) return { read: [...docs], left: [] };
   const chosen = new Set();
   let used = 0;

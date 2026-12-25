@@ -6,7 +6,7 @@ import { same } from "./app/store.js";
 import { services } from "./platform/claude.js";
 import { memoryDb } from "./platform/memory.js";
 import { begin, later, toggleLock, unlock } from "./ui/actions.js";
-import { aimAgain, aimOf } from "./app/aim.js";
+import { aimAgain, aimOf, homeOf } from "./app/aim.js";
 import { App, SelectionButtons } from "./ui/app.js";
 import { pointAt } from "./ui/checks.js";
 import { makeEditor } from "./ui/editor.js";
@@ -68,7 +68,7 @@ function start(kept = {}) {
     const { from, to } = editor.selection();
     const sel = { from, to };
     // Picking out other words while asking for something means those words.
-    const moved = pointed && draft.ask.trim() && (from < to || sheet === "change") && { draft: aimAgain(library.doc(docId), draft, sel) };
+    const moved = pointed && draft.ask.trim() && (from < to || (sheet === "change" && draft.docId === docId)) && { draft: aimAgain(library.doc(docId), draft, sel) };
     pointed = false;
     if (moved || !same(S().sel, sel)) set({ sel, ...moved });
   };
@@ -114,12 +114,12 @@ function start(kept = {}) {
   // shows the words the sheet is about, and a tap there picks others.
   narrow.addEventListener("change", () => set({ phone: narrow.matches }));
   let over = false;
-  store.on(({ phone, sheetOpen, sheet, view, showing, draft, sel }) => {
+  store.on(({ phone, sheetOpen, sheet, view, showing, draft, sel, docs }) => {
     const now = phone && sheetOpen && view === "text";
     if (now === over) return;
     over = now;
     editor.pick(now);
-    const doc = now && sheet === "change" && !showing && library.doc(editor.docId);
+    const doc = now && sheet === "change" && !showing && homeOf(draft, docs, editor.docId) === editor.docId && library.doc(editor.docId);
     if (doc) later(() => editor.reveal(aimOf(doc, draft, sel).from));
   });
 

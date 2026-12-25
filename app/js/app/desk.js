@@ -2,7 +2,7 @@
 // the writing: a request holds the text as it was, and its answer is checked
 // against the text as it is.
 
-import { blocks, countWords } from "../engine/text.js";
+import { blockAt, blocks, countWords } from "../engine/text.js";
 import { anchorAt, applyEdit, fitIn, locate } from "../engine/splice.js";
 import { compose, diff } from "../engine/diff.js";
 import { entryText, gather } from "../engine/context.js";
@@ -13,10 +13,10 @@ import { remarks } from "../engine/voice.js";
 import { fit, resolve } from "../engine/findings.js";
 import { makeQueue } from "../engine/jobs.js";
 import { explain, isOff } from "../platform/claude.js";
-import { aimOf, isWide, modeOf } from "./aim.js";
+import { aimOf, homeOf, isWide, modeOf } from "./aim.js";
 import { newId } from "./store.js";
 
-/** The most text to send in one reading, in characters. */
+/** The most text to send in one reading, in bytes. The page can send about 260,000 at once. */
 export const ROOM = 200_000;
 export const EMPTY_DRAFT = { docId: null, mode: "change", scope: null, at: null, ask: "", keep: "", touch: "light", length: "para", inline: false, use: {} };
 
@@ -40,13 +40,13 @@ export function makeDesk({ store, library, ai, say, change, show = () => {} }) {
    * Ask Claude for something, in turn. Resolves { ok, value } or { ok: false, error }.
    * `ai()` is a promise, so a request made while the page is still connecting waits for it.
    */
-  async function run({ prompt, fresh, strong, onText, ...job }) {
+  async function run({ prompt, strong, onText, ...job }) {
     const { done } = queue.add({
       ...job,
       run: async ({ signal, tell }) => {
         const claude = await ai();
         if (!claude) throw { code: "not_granted" };
-        return claude.ask(prompt, { signal, fresh, strong, onText: onText ?? ((t) => tell(`${countWords(t)} words so far`)) });
+        return claude.ask(prompt, { signal, strong, onText: onText ?? ((t) => tell(`${countWords(t)} words so far`)) });
       },
     });
     const r = await done;
@@ -74,10 +74,31 @@ export function makeDesk({ store, library, ai, say, change, show = () => {} }) {
 
   // ---- one request -------------------------------------------------------------
 
+  /** Where a request's passage is now, or where its new text goes. */
+  function placeOf(doc, e) {
+    const { text, kind } = doc;
+    if (e.mode !== "write") return locate(text, e);
+    const at = locate(text, { from: e.from, to: e.from, before: "", anchor: e.anchor })?.from ?? Math.min(e.from, text.length);
+    // The paragraph it follows may have been written on since.
+    const end = e.inline ? at : (blockAt(text, at, kind)?.to ?? at);
+    return { from: end, to: end };
+  }
+
+  /** Point a request at its passage as it reads now, if the writer has changed it since. */
+  function refresh(e) {
+    const doc = library.doc(e.docId);
+    if (!doc || e.mode === "write" || locate(doc.text, e)) return e;
+    const before = doc.text.slice(e.from, e.to);
+    if (!before.trim()) return e;
+    const now = { before, anchor: anchorAt(doc.text, e.from) };
+    library.put(`edits/${e.id}`, now);
+    return { ...e, ...now };
+  }
+
   /** Everything about a request that depends on the text as it is now. Null if its place is gone. */
   function plan(e) {
     const doc = library.doc(e.docId);
-    const spot = doc && locate(doc.text, e);
+    const spot = doc && placeOf(doc, e);
     if (!spot) return null;
     const { from, to } = spot;
     const held = doc.locks.filter((l) => l.from >= from && l.to <= to).map((l) => l.quote);
@@ -94,26 +115,34 @@ export function makeDesk({ store, library, ai, say, change, show = () => {} }) {
   }
 
   const failed = (id, error) => {
-    if (error.code === "replaced" || !S().edits[id]) return;
+    const e = S().edits[id];
+    if (error.code === "replaced" || !e) return;
+    // There was an answer before this try. It's still good, so it comes back.
+    if (e.last?.after && e.last.before === e.before) {
+      const { after, note = "", remarks = [], broke = [], held = "" } = e.last;
+      library.put(`edits/${id}`, { status: "ready", why: "", after, note, remarks, broke, held });
+      if (error.code !== "cancelled") say(`${explain(error)} The answer you had is still here.`);
+      return;
+    }
     library.put(`edits/${id}`, error.code === "cancelled" ? { status: "note", why: "" } : { status: "failed", why: explain(error) });
   };
 
   async function send(id) {
     library.sync();
-    const e = S().edits[id];
-    if (!e) return;
+    if (!S().edits[id]) return;
+    const e = refresh(S().edits[id]);
     const p = plan(e);
     if (!p) return failed(id, { code: "moved" });
     if (e.status === "failed") library.put(`edits/${id}`, { status: "note", why: "" });
-    const r = await run({ kind: e.mode, label: e.ask, rank: 10, key: `edit:${id}`, about: { editId: id, docId: e.docId }, prompt: p.prompt, fresh: Boolean(e.last) });
+    const r = await run({ kind: e.mode, label: e.ask, rank: 10, key: `edit:${id}`, about: { editId: id, docId: e.docId }, prompt: p.prompt });
     if (!S().edits[id]) return;
     if (!r.ok) return failed(id, r.error);
     const { doc, from, to } = p;
     const got = e.mode === "write" ? readNew(r.value) : readEdit(r.value, { text: doc.text, from, to, kind: doc.kind });
     if (!got) return failed(id, { code: "unreadable" });
     const before = doc.text.slice(from, to);
-    const after = e.mode === "write" ? fitIn(doc.text, from, got.after, e.inline) : got.after;
-    const tried = applyEdit(doc.text, { from, to, before, after }, { locks: doc.locks, kind: doc.kind });
+    const { after } = got;
+    const tried = applyEdit(doc.text, { from, to, before, after: e.mode === "write" ? fitIn(doc.text, from, after, e.inline) : after }, { locks: doc.locks, kind: doc.kind });
     library.put(`edits/${id}`, {
       status: "ready",
       after,
@@ -123,14 +152,15 @@ export function makeDesk({ store, library, ai, say, change, show = () => {} }) {
       held: tried.ok ? "" : (tried.lock?.quote ?? ""),
     });
     const s = S();
-    if (s.docId === e.docId && s.edits[s.showing]?.status !== "ready" && !s.draft.ask.trim()) look(id, { quiet: true });
+    if (s.docId === e.docId && s.edits[s.showing]?.status !== "ready" && !s.draft.ask.trim() && !s.aiming) look(id, { quiet: true });
   }
 
   /** Bring a request or its answer into view. Quietly, it only shows in the sheet that's already open. */
   function look(id, { quiet = false } = {}) {
     const e = S().edits[id];
     if (!e) return;
-    store.set({ showing: id, report: null, ...(quiet ? {} : { sheet: "change", sheetOpen: true, view: "text", docId: e.docId }) });
+    if (!quiet && e.docId !== S().docId) api.open(e.docId);
+    store.set({ showing: id, report: null, ...(quiet ? {} : { sheet: "change", sheetOpen: true, view: "text" }) });
     if (!quiet) show(e);
   }
 
@@ -144,19 +174,24 @@ export function makeDesk({ store, library, ai, say, change, show = () => {} }) {
   /** Send what is in the form, or keep it as a note for later. */
   function submit({ asNote = false } = {}) {
     library.sync();
-    const { draft, docId, sel } = S();
+    const { draft, sel, docs } = S();
+    const docId = homeOf(draft, docs, S().docId);
     const doc = library.doc(docId);
     const ask = draft.ask.trim();
     if (!doc || !ask) return null;
     const mode = modeOf(doc, draft);
     const aim = aimOf(doc, draft, sel);
     if (mode === "ask") return question(doc, aim, ask, draft.use);
-    if (mode === "change" && isWide(aim.scope)) return findPlaces(aim.scope, ask);
+    if (mode === "change" && isWide(aim.scope)) return findPlaces(aim.scope, ask, docId);
+    if (mode === "change" && !doc.text.slice(aim.from, aim.to).trim()) {
+      say("Select the words you want changed first.");
+      return null;
+    }
     const id = makeEdit(doc, {
       mode, from: aim.from, to: aim.to, ask, keep: draft.keep.trim(), touch: draft.touch, use: draft.use,
       ...(mode === "write" ? { length: draft.length, inline: draft.inline && Boolean(doc.text.trim()) } : {}),
     });
-    store.set({ draft: { ...EMPTY_DRAFT, docId, mode: draft.mode, touch: draft.touch, length: draft.length }, report: null, showing: null });
+    store.set({ draft: { ...EMPTY_DRAFT, docId, mode: draft.mode, touch: draft.touch, length: draft.length }, report: null, showing: null, aiming: false });
     if (!asNote) send(id);
     return id;
   }
@@ -166,7 +201,7 @@ export function makeDesk({ store, library, ai, say, change, show = () => {} }) {
   /** Ask for another go, with what was wrong with the last one. */
   function again(id, said = "") {
     const e = S().edits[id];
-    library.put(`edits/${id}`, { status: "note", last: { after: e.after, said }, after: "", note: "", remarks: [], broke: [], held: "" });
+    library.put(`edits/${id}`, { status: "note", last: { after: e.after, said, before: e.before, note: e.note, remarks: e.remarks, broke: e.broke, held: e.held }, after: "", note: "", remarks: [], broke: [], held: "" });
     send(id);
   }
 
@@ -181,13 +216,16 @@ export function makeDesk({ store, library, ai, say, change, show = () => {} }) {
     library.sync();
     const e = S().edits[id];
     const doc = library.doc(e.docId);
-    const spot = locate(doc.text, e) ?? { from: e.from, to: e.from };
+    const { from, to } = placeOf(doc, e) ?? e;
+    const was = S().draft;
     stop(id);
     library.remove(`edits/${id}`);
+    if (e.docId !== S().docId) api.open(e.docId);
     store.set({
-      docId: e.docId, view: "text", sheet: "change", sheetOpen: true, showing: null, report: null,
-      draft: { ...EMPTY_DRAFT, docId: e.docId, mode: e.mode, ask: e.ask, keep: e.keep, touch: e.touch, length: e.length ?? "para", inline: Boolean(e.inline), use: e.use ?? {}, at: { scope: "selection", ...spot } },
+      view: "text", sheet: "change", sheetOpen: true, showing: null, report: null,
+      draft: { ...EMPTY_DRAFT, docId: e.docId, mode: e.mode, ask: e.ask, keep: e.keep, touch: e.touch, length: e.length ?? "para", inline: Boolean(e.inline), use: e.use ?? {}, at: { scope: "selection", from, to } },
     });
+    if (was.ask.trim()) say("The other request you were writing was set aside.", { label: "Get it back", act: () => store.set({ draft: was }) });
   }
 
   const readyIn = (docId) => Object.values(S().edits).filter((e) => e.docId === docId && e.open && e.status === "ready").sort((a, b) => a.from - b.from);
@@ -207,7 +245,9 @@ export function makeDesk({ store, library, ai, say, change, show = () => {} }) {
     library.sync();
     const e = S().edits[id];
     if (e?.status !== "ready") return false;
-    const after = skip.size ? compose(diff(e.before, e.after), skip) : e.after;
+    const adds = e.mode === "write";
+    const at = adds ? placeOf(library.doc(e.docId), e) : e;
+    const after = adds ? fitIn(library.doc(e.docId).text, at.from, e.after, e.inline) : skip.size ? compose(diff(e.before, e.after), skip) : e.after;
     if (after === e.before) {
       drop(id);
       return true;
@@ -217,7 +257,7 @@ export function makeDesk({ store, library, ai, say, change, show = () => {} }) {
       library.keepVersion(e.docId, "Before the first change on this visit").catch(() => {});
     }
     const doc = library.doc(e.docId);
-    const r = change(e.docId, { from: e.from, to: e.to, before: e.before, after, anchor: e.anchor }, id);
+    const r = change(e.docId, { from: at.from, to: at.to, before: e.before, after, anchor: adds ? anchorAt(doc.text, at.from) : e.anchor }, id);
     if (!r.ok) {
       library.put(`edits/${id}`, r.why === "locked" ? { held: r.lock.quote } : { status: "failed", why: explain({ code: "moved" }) });
       return false;
@@ -277,12 +317,12 @@ export function makeDesk({ store, library, ai, say, change, show = () => {} }) {
 
   // ---- a change that runs through the piece ------------------------------------------
 
-  async function findPlaces(scope, idea) {
-    const here = library.doc(S().docId);
+  async function findPlaces(scope, idea, docId = S().docId) {
+    const here = library.doc(docId);
     const all = scope === "story" ? library.docsOf(here.projectId) : [here];
     const { read, left } = fit(all, ROOM, [here.id], idea);
     const { text, at } = label(read);
-    const about = { id: newId(), idea, scope, docId: here.id, read: read.length, words: read.reduce((n, d) => n + countWords(d.text), 0), left: left.map((d) => d.title) };
+    const about = { id: newId(), idea, scope, docId: here.id, projectId: here.projectId, read: read.length, words: read.reduce((n, d) => n + countWords(d.text), 0), left: left.map((d) => d.title) };
     store.set({ places: { ...about, state: "working", list: [] }, showing: null, report: null });
     const r = await run({
       kind: "find", label: idea, rank: 9, key: "find", about: { find: about.id },
@@ -373,6 +413,7 @@ export function makeDesk({ store, library, ai, say, change, show = () => {} }) {
     blockOf: (doc, spot) => blocks(doc.text, doc.kind).find((b) => spot.from >= b.from && spot.from <= b.to) ?? spot,
     after: null,
     before: null,
+    open: (docId) => store.set({ docId }),
   };
   return api;
 }

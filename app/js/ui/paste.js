@@ -3,7 +3,7 @@
 
 const BLOCK = new Set(["P", "DIV", "SECTION", "ARTICLE", "MAIN", "HEADER", "FOOTER", "FIGURE", "TABLE", "THEAD", "TBODY", "TFOOT", "TR", "TD", "TH", "BODY", "UL", "OL", "LI", "BLOCKQUOTE", "PRE", "H1", "H2", "H3", "H4", "H5", "H6"]);
 const SKIP = new Set(["SCRIPT", "STYLE", "TEMPLATE", "NOSCRIPT", "META", "LINK", "TITLE", "SVG", "IMG", "VIDEO", "IFRAME"]);
-const RICH = /<(?:a\s[^>]*href|b|strong|em|i|h[1-6]|li|blockquote|pre|table)\b|font-weight:\s*(?:bold|[6-9]00)|font-style:\s*italic/i;
+const RICH = /<(?:a\s[^>]*href|b|strong|em|i|h[1-6]|li|blockquote|pre|table|hr)\b|font-weight:\s*(?:bold|[6-9]00)|font-style:\s*italic/i;
 
 /** The page's text as Markdown, or "" if there's nothing in it that plain text would lose. */
 export function htmlToText(html) {
@@ -33,6 +33,11 @@ export function htmlToText(html) {
         continue;
       }
       if (n.nodeType !== 1 || SKIP.has(n.tagName)) continue;
+      if (n.tagName === "HR") {
+        flush();
+        out.push("* * *\n\n");
+        continue;
+      }
       if (n.tagName === "BR") {
         run += "\n";
         continue;

@@ -475,6 +475,159 @@ test("the same request made both ways says what else changed", async ({ page }) 
   assert.deepEqual(await row.locator("td").allInnerTexts(), ["1", "0"]);
 });
 
+// ---- where the keyboard and the pointer are left ------------------------------------------------------
+
+/** Two answers waiting, with the first one on the sheet. */
+async function two(page) {
+  await sample(page);
+  for (const where of [TICKET, SKIPPER]) {
+    await line(page, where).click();
+    await page.locator("#ask").fill("Shorter");
+    await press(page, "Keep as a note");
+  }
+  await press(page, "Send them all");
+  await page.getByText("1 of 2").waitFor();
+}
+
+test("a double click on Accept decides about one answer, not two", async ({ page }) => {
+  await two(page);
+  await button(page, "Accept").dblclick();
+  await page.waitForTimeout(200);
+  assert.equal((await saved(page, "edits")).filter((e) => e.open).length, 1);
+});
+
+test("a double click on Reject throws away one answer, not two", async ({ page }) => {
+  await two(page);
+  await button(page, "Reject").dblclick();
+  await page.waitForTimeout(200);
+  assert.equal((await saved(page, "edits")).filter((e) => e.open).length, 1);
+});
+
+test("after a decision or a question the keyboard stays where the writer was", async ({ page }) => {
+  await two(page);
+  await button(page, "Accept").focus();
+  await page.keyboard.press("Enter");
+  await until(page, () => document.activeElement?.matches("#sheet h2"), null, "the next answer's heading in focus");
+  await button(page, "More for this document").click();
+  await press(page, /^Delete this document/);
+  await until(page, () => document.activeElement?.textContent === "Cancel", null, "Cancel in focus first");
+  await page.keyboard.press("Enter");
+  await until(page, () => document.activeElement?.getAttribute("aria-label") === "More for this document", null, "the menu button in focus again");
+  assert.ok(await doc(page, "The 9:40"));
+});
+
+test("an answer that arrives while the form is in use waits its turn", async ({ page }) => {
+  await sample(page);
+  await page.evaluate(() => (window.fake.delay = 900));
+  await line(page, TICKET).click();
+  await page.locator("#ask").fill("Shorter");
+  await press(page, "Send");
+  await line(page, SKIPPER).click();
+  await page.locator("#ask").click();
+  await page.locator(".waiting-list", { hasText: "Ready for you" }).waitFor();
+  await page.keyboard.type("And this one");
+  assert.equal(await page.locator("#ask").inputValue(), "And this one");
+});
+
+test("a half-written request says which document it's about, and can be moved to this one", async ({ page }) => {
+  await sample(page);
+  await line(page, SKIPPER).click();
+  await page.locator("#ask").fill("Shorter");
+  const was = await target(page);
+  await page.locator(".docs .doc").nth(1).click();
+  await page.getByText("This one is about “The 9:40”.").waitFor();
+  assert.equal(await target(page), was);
+  await press(page, "Ask it here instead");
+  assert.notEqual(await target(page), was);
+  assert.equal(await page.locator("#ask").inputValue(), "Shorter");
+});
+
+test("a list of places stays with its own project", async ({ page }) => {
+  await sample(page);
+  await page.getByRole("radio", { name: "Whole story" }).click();
+  await page.locator("#ask").fill("The lamp is red now.");
+  await press(page, "Find the places");
+  await page.locator(".place").first().waitFor();
+  await button(page, "Change project").click();
+  await press(page, "New project");
+  await press(page, "Start");
+  await page.locator("#ask").waitFor();
+  assert.equal(await page.locator(".place").count(), 0);
+});
+
+test("a microphone that can't start says so, and a picture that's refused says why", async ({ page }) => {
+  await sample(page);
+  await page.evaluate(async () => ((await window.claude.use("dictation")).start = () => Promise.reject({ code: "not_granted" })));
+  await press(page, "Speak");
+  await page.getByText("Dictation is off for this page.").waitFor();
+  assert.equal(await button(page, "Speak").count(), 0);
+  await page.evaluate(async () => ((await window.claude.use("assets")).upload = () => Promise.reject({ code: "too_large" })));
+  await page.locator(".docs .doc", { hasText: "Cold open" }).click();
+  await press(page, "Shots");
+  await press(page, "Break it into shots");
+  await page.locator(".shot input[type=file]").first().setInputFiles({ name: "a.png", mimeType: "image/png", buffer: Buffer.from("x") });
+  await page.getByText("over 32 MB").waitFor();
+});
+
+test("a book's title is kept, and a post with headings stays one post", async ({ page }) => {
+  await page.locator("#bring").fill("# How it went\n\nFirst.\n\n## The problem\n\nSalt.\n\n## The answer\n\nRope.");
+  assert.equal(await page.getByRole("checkbox").isChecked(), false);
+  await page.getByText("A story").click();
+  await page.locator("#bring").fill("# The Salt Road\n\n## Chapter 1\n\nSalt.\n\n## Chapter 2\n\nRope.");
+  assert.equal(await page.getByRole("checkbox").isChecked(), true);
+  await press(page, "Start");
+  await page.locator(".docs .doc").nth(1).waitFor();
+  assert.deepEqual((await saved(page, "projects")).map((p) => p.name), ["The Salt Road"]);
+});
+
+test("scene breaks and tables in a formatted paste survive", async ({ page }) => {
+  await press(page, "Start");
+  await page.locator(".cm-content").click();
+  await page.evaluate(() => {
+    const data = new DataTransfer();
+    data.setData("text/html", "<p>She <i>left</i>.</p><hr><p>Two years on.</p><table><tr><td>One</td><td>Two</td></tr><tr><td>Three</td><td>Four</td></tr></table>");
+    data.setData("text/plain", "She left.");
+    document.querySelector(".cm-content").dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await page.locator("#title").fill("Pasted");
+  assert.equal(await text(page, "Pasted"), "She *left*.\n\n* * *\n\nTwo years on.\n\n| One | Two |\n| --- | --- |\n| Three | Four |");
+});
+
+test("paragraphs cut and pasted inside the text are the same words", async ({ page }) => {
+  await press(page, "Start");
+  await page.locator(".cm-content").click();
+  await page.keyboard.insertText("Aaa\n\nBbb\n\nCcc\n\nDdd");
+  await page.keyboard.press("Control+Home");
+  for (let i = 0; i < 4; i++) await page.keyboard.press("Shift+ArrowDown");
+  await page.keyboard.press("Control+X");
+  await page.keyboard.press("Control+End");
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Control+V");
+  await page.locator("#title").fill("Moved");
+  assert.equal(await text(page, "Moved"), "Ccc\n\nAaa\n\nBbb\n\nDdd");
+});
+
+test("bringing back an older version without a locked line says so", async ({ page }) => {
+  await sample(page);
+  await press(page, "History");
+  await page.locator("#version-name").fill("Early");
+  await press(page, "Keep it as it is now");
+  await page.locator(".version", { hasText: "Early" }).waitFor();
+  await press(page, "Text");
+  await line(page, "Then the lamp").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" It thundered.");
+  for (let i = 0; i < 13; i++) await page.keyboard.press("Shift+ArrowLeft");
+  await page.keyboard.press("Control+Shift+L");
+  await page.getByText("Locked.").waitFor();
+  await press(page, "History");
+  await page.locator(".version", { hasText: "Early" }).click();
+  await press(page, "Bring this version back");
+  await press(page, "Press again to bring it back");
+  await page.getByText("1 locked line isn’t in the older text").waitFor();
+  assert.deepEqual((await doc(page, "The 9:40")).locks, []);
+});
+
 // ---- when things are missing or break -------------------------------------------------------------
 
 test("with Claude and the saved work both out of reach, writing still works and says so", { query: "?without=sample,db" }, async ({ page }) => {

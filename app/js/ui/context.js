@@ -3,7 +3,7 @@
 
 import { resolve } from "../engine/findings.js";
 import { readCheck, applies } from "../engine/rules.js";
-import { depths, sections, withLines } from "../engine/outline.js";
+import { depths, linesOf, sections, withLines } from "../engine/outline.js";
 import { countWords } from "../engine/text.js";
 import { jump } from "./actions.js";
 import { Choices, Fold, Grow, IconButton, Inline, Sure, Tick, Working, cx, num, plural } from "./bits.js";
@@ -227,13 +227,8 @@ function Map_({ doc }) {
   const words = parts.reduce((n, p) => n + countWords(p.line), 0);
   const open = parts.filter((p) => p.words > 3);
   const none = open.every((p) => !p.line);
-  const due = open.filter((p) => !p.line || p.old).length;
-  const setLine = (p, line) => {
-    // Two parts can share a title; the other one keeps its line.
-    const others = new Set(parts.filter((q) => q.i !== p.i).map((q) => q.hash));
-    const rest = (doc.map ?? []).filter((l) => l.hash !== p.hash && (l.title !== p.title || others.has(l.hash)));
-    app.library.put(`docs/${doc.id}`, { map: line ? [...rest, { title: p.title, hash: p.hash, line }] : rest });
-  };
+  const due = open.filter((p) => !p.mine && (!p.line || p.old)).length;
+  const setLine = (p, line) => app.library.put(`docs/${doc.id}`, { map: linesOf(parts.map((q) => (q.i === p.i ? { ...q, line, mine: true, for: q.hash } : q))) });
   return html`
     <p class="soft">The map tells Claude what the rest of the piece says without sending all of it.${words > 0 && ` Yours is ${plural(words, "word")} for a text of ${num(countWords(doc.text))}.`}</p>
     <div class="field">
@@ -246,7 +241,7 @@ function Map_({ doc }) {
           <li key=${`${p.i}-${p.title}`} class=${cx(p.old && "old")} style=${`--in:${inset[p.i]}`}>
             <button type="button" class="map-title" onClick=${() => jump({ docId: doc.id, from: p.from, to: p.from })}>${p.title}</button>
             ${(p.line || !none) && html`<${Inline} area value=${p.line} onSave=${(line) => setLine(p, line)} placeholder="No line yet" label=${`What “${p.title}” says`} />`}
-            ${p.old && html`<small>Written before you changed this part</small>`}
+            ${p.old && html`<small>${p.mine ? "You wrote this before the part changed" : "Written before you changed this part"}</small>`}
           </li>`)}
       </ol>`}
     ${busy

@@ -2,7 +2,7 @@
 // belongs to: yellow for changes, pink for checks, blue for context.
 
 import { breaks, readCheck, rulesFor } from "../engine/rules.js";
-import { aimOf, isWide } from "../app/aim.js";
+import { aimOf, homeOf, isWide } from "../app/aim.js";
 
 export function marksFor(s, doc, spotsOf) {
   const out = doc.locks.map((k) => ({ from: k.from, to: k.to, cls: "mk-lock" }));
@@ -16,9 +16,9 @@ export function marksFor(s, doc, spotsOf) {
     add(e, `mk-${state}`, { "data-edit": e.id });
   }
 
-  if (front === "change" && s.places && !s.places.aside) {
+  if (front === "change" && s.places && !s.places.aside && s.places.projectId === doc.projectId) {
     for (const p of s.places.list) if (p.docId === doc.id) add(p, p.on ? "mk-place" : "mk-place mk-off");
-  } else if (front === "change" && !s.showing && (s.aiming || s.phone || s.draft.ask.trim())) {
+  } else if (front === "change" && !s.showing && homeOf(s.draft, s.docs, doc.id) === doc.id && (s.aiming || s.phone || s.draft.ask.trim())) {
     const aim = aimOf(doc, s.draft, s.sel);
     if (!isWide(aim.scope)) add(aim, "mk-target");
   }

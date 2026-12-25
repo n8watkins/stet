@@ -3,11 +3,11 @@
 import { countWords } from "../engine/text.js";
 import { diff } from "../engine/diff.js";
 import { sections } from "../engine/outline.js";
-import { aimOf, isWide, modeOf, scopeName } from "../app/aim.js";
-import { fill, jump, turnTo } from "./actions.js";
+import { aimOf, homeOf, isWide, modeOf, scopeName } from "../app/aim.js";
+import { askHere, fill, jump, refocus, turnTo } from "./actions.js";
 import { Choices, Copy, Grow, Icon, IconButton, Redline, Tick, Working, cx, glimpse, keptLine, num, plural, short } from "./bits.js";
 import { Receipt } from "./receipt.js";
-import { app, get, html, say, set, use, useDoc, useEffect, useMemo, useRef, useState } from "./use.js";
+import { app, get, html, say, set, use, useEffect, useMemo, useRef, useState } from "./use.js";
 
 /** A rule's words, to sit inside a sentence. */
 const bareRule = (text, n) => short(text, n).replace(/\.$/, "");
@@ -15,7 +15,7 @@ const bareRule = (text, n) => short(text, n).replace(/\.$/, "");
 export function Change() {
   const at = use((s) => ({
     card: s.edits[s.showing],
-    places: Boolean(s.places && !s.places.aside),
+    places: Boolean(s.places && !s.places.aside && s.places.projectId === s.projectId),
     report: Boolean(s.report),
     answer: Boolean(s.answer),
   }));
@@ -47,14 +47,18 @@ const LENGTHS = [{ id: "line", label: "A line" }, { id: "para", label: "A paragr
 const LONG = 350;
 
 function Form() {
-  const doc = useDoc();
-  const { draft, sel, story, docs, aside } = use((s) => ({
-    draft: s.draft,
-    sel: s.sel,
-    story: Boolean(s.projects[s.projectId]?.story),
-    docs: Object.values(s.docs).filter((d) => d.projectId === s.projectId).length,
-    aside: s.places?.aside ? s.places : null,
-  }));
+  const { doc, away, draft, sel, story, docs, aside } = use((s) => {
+    const doc = s.docs[homeOf(s.draft, s.docs, s.docId)] ?? null;
+    return {
+      doc,
+      away: Boolean(doc && doc.id !== s.docId),
+      draft: s.draft,
+      sel: s.sel,
+      story: Boolean(s.projects[doc?.projectId]?.story),
+      docs: Object.values(s.docs).filter((d) => d.projectId === doc?.projectId).length,
+      aside: s.places?.aside && s.places.projectId === s.projectId ? s.places : null,
+    };
+  });
   const [keeping, setKeeping] = useState(Boolean(draft.keep));
   const parts = useMemo(() => (doc ? sections(doc.text, doc.kind).length : 0), [doc?.text, doc?.kind]);
   if (!doc) return null;
@@ -84,8 +88,9 @@ function Form() {
   };
 
   return html`
-    <form class="ask" onSubmit=${(e) => (e.preventDefault(), send())} onKeyDown=${keys} onFocusIn=${() => set({ aiming: true })} onFocusOut=${() => set({ aiming: false })}>
+    <form class="ask" onSubmit=${(e) => (e.preventDefault(), send())} onKeyDown=${keys} onfocusin=${() => set({ aiming: true })} onfocusout=${() => set({ aiming: false })}>
       ${aside && html`<p class="aside"><button type="button" class="link" onClick=${() => set({ places: { ...aside, aside: false } })}>${aside.state === "working" ? "Still looking for places" : `${plural(aside.list.length, "place")} to look through`}</button> for “${short(aside.idea, 60)}”</p>`}
+      ${away && html`<p class="aside">This one is about “${short(doc.title || "Untitled", 60)}”. <button type="button" class="link" onClick=${askHere}>Ask it here instead</button></p>`}
       <${Choices}
         kind="modes" label="What to do" value=${mode} onPick=${(id) => fill({ mode: id })}
         options=${[{ id: "change", label: "Change", off: blank }, { id: "write", label: "Write" }, { id: "ask", label: "Ask", off: blank }]}
@@ -136,6 +141,7 @@ function Spot({ doc, pos, inline }) {
 
 const HEARD = {
   not_granted: "Dictation is off for this page. You can allow it in the page’s permissions.",
+  unavailable: "Dictation doesn’t work in this browser. Your keyboard’s own microphone still does.",
   rate_limited: "The microphone is busy. Try again in a moment.",
   upstream_error: "Dictation stopped working. Try again in a moment.",
   time_limit: "Dictation stops after an hour. Press the microphone to go on.",
@@ -146,6 +152,11 @@ function Mic() {
   const on = use((s) => Boolean(s.can.mic));
   const [state, setState] = useState("idle");
   const [guess, setGuess] = useState("");
+  const ended = (why) => {
+    setGuess("");
+    if (HEARD[why]) say(HEARD[why]);
+    if (why === "unavailable" || why === "not_granted") set((s) => ({ can: { ...s.can, mic: false } }));
+  };
   useEffect(() => {
     if (!on) return;
     const off = [
@@ -156,10 +167,7 @@ function Mic() {
       }),
       app.mic.onState((now) => {
         setState(now.state);
-        if (now.state !== "idle") return;
-        setGuess("");
-        if (HEARD[now.reason]) say(HEARD[now.reason]);
-        if (now.reason === "unavailable" || now.reason === "not_granted") set((s) => ({ can: { ...s.can, mic: false } }));
+        if (now.state === "idle") ended(now.reason);
       }),
     ];
     return () => {
@@ -170,7 +178,7 @@ function Mic() {
   if (!on) return null;
   const busy = state !== "idle";
   return html`
-    <button type="button" class=${cx("mic", busy && "on")} aria-pressed=${busy ? "true" : "false"} onClick=${() => (busy ? app.mic.stop() : app.mic.start()).catch(() => {})}>
+    <button type="button" class=${cx("mic", busy && "on")} aria-pressed=${busy ? "true" : "false"} onClick=${() => (busy ? app.mic.stop().catch(() => {}) : app.mic.start().catch((e) => ended(e?.code)))}>
       <${Icon} name="mic" size=${18} />${state === "listening" ? "Stop" : busy ? "One moment" : "Speak"}
     </button>
     ${guess && html`<p class="guess" aria-live="polite">${guess}</p>`}
@@ -180,6 +188,16 @@ function Mic() {
 // ---- one request and its answer ----------------------------------------------------
 
 const BACK = () => set({ showing: null });
+
+/**
+ * A decision about what's on the sheet. The next answer can take this one's
+ * place at once, so the second half of a double click is not a decision.
+ */
+const decide = (act) => (e) => {
+  if (e.detail > 1) return;
+  act();
+  refocus();
+};
 
 function Card({ e }) {
   const { job, connecting, others } = use((s) => ({
@@ -195,7 +213,7 @@ function Card({ e }) {
       <button type="button" class="link back" onClick=${BACK}><${Icon} name="back" size=${18} />${e.status === "ready" ? "Ask for something else" : "Back"}</button>
       ${i >= 0 && ready.length > 1 && html`<div class="walk"><${IconButton} icon="back" label="The one before" onClick=${() => to(-1)} /><span>${i + 1} of ${ready.length}</span><${IconButton} icon="next" label="The next one" onClick=${() => to(1)} /></div>`}
     </div>
-    <h2 class="asked">${e.ask}</h2>
+    <h2 class="asked" tabindex="-1">${e.ask}</h2>
     ${e.idea && e.idea !== e.ask && html`<p class="soft">Part of “${short(e.idea, 90)}”</p>`}
     ${job
       ? html`
@@ -212,7 +230,7 @@ function Card({ e }) {
           <div class="actions">
             <button type="button" class="primary" onClick=${() => app.desk.send(e.id)}>${e.status === "failed" ? "Try again" : "Send"}</button>
             <button type="button" class="quiet" onClick=${() => app.desk.reopen(e.id)}>Edit</button>
-            <button type="button" class="quiet" onClick=${() => app.desk.drop(e.id)}>Delete</button>
+            <button type="button" class="quiet" onClick=${decide(() => app.desk.drop(e.id))}>Delete</button>
           </div>`}
   `;
 }
@@ -244,7 +262,7 @@ function Proposal({ e }) {
       ${e.note && html`<p class="note">${e.note}</p>`}
       ${trying
         ? html`<${Retry} said=${said} setSaid=${setSaid} id=${e.id} onCancel=${() => setTrying(false)} />`
-        : html`<div class="actions"><button type="button" class="primary" onClick=${() => app.desk.drop(e.id)}>Fine</button><button type="button" class="quiet" onClick=${() => setTrying(true)}>Ask again</button></div>`}
+        : html`<div class="actions"><button type="button" class="primary" onClick=${decide(() => app.desk.drop(e.id))}>Fine</button><button type="button" class="quiet" onClick=${() => setTrying(true)}>Ask again</button></div>`}
     `;
   }
   return html`
@@ -264,8 +282,8 @@ function Proposal({ e }) {
       ? html`<${Retry} said=${said} setSaid=${setSaid} id=${e.id} onCancel=${() => setTrying(false)} />`
       : html`
         <div class="actions stick">
-          <button type="button" class="primary" disabled=${Boolean(e.held) || none} onClick=${() => app.desk.accept(e.id, skip)}>${skip.size && !none ? `Accept ${pieces - skip.size} of ${pieces}` : "Accept"}</button>
-          <button type="button" class="quiet" onClick=${() => app.desk.drop(e.id)}>Reject</button>
+          <button type="button" class="primary" disabled=${Boolean(e.held) || none} onClick=${decide(() => app.desk.accept(e.id, skip))}>${skip.size && !none ? `Accept ${pieces - skip.size} of ${pieces}` : "Accept"}</button>
+          <button type="button" class="quiet" onClick=${decide(() => app.desk.drop(e.id))}>Reject</button>
           <button type="button" class="quiet" onClick=${() => setTrying(true)}>Try again</button>
         </div>`}
   `;
@@ -305,7 +323,7 @@ function Report() {
     : last ? `Read ${last.docs > 1 ? `${plural(last.docs, "document")}, ` : ""}${plural(last.words, "word")}: ${last.found ? plural(last.found, "conflict") : "no conflicts found, though it can miss some"}.` : "";
   return html`
     <section class="report" aria-live="polite">
-      <div class="report-top"><h2>${what} <span class="stands">${num(r.stands)} ${r.stands === 1 ? "stands" : "stand"}.</span></h2><${IconButton} icon="close" label="Put this away" onClick=${() => set({ report: null })} /></div>
+      <div class="report-top"><h2 tabindex="-1">${what} <span class="stands">${num(r.stands)} ${r.stands === 1 ? "stands" : "stand"}.</span></h2><${IconButton} icon="close" label="Put this away" onClick=${() => set({ report: null })} /></div>
       <ul>
         <li>Outside the passage every character is the same. Code compared them.</li>
         ${r.broke.length > 0 && html`<li class="grave">It breaks ${plural(r.broke.length, "rule")}: ${r.broke.map((b) => bareRule(b, 60)).join("; ")}.</li>`}
@@ -314,7 +332,7 @@ function Report() {
         ${stale > 0 && html`<li>Its storyboard may be out of date.</li>`}
       </ul>
       <div class="actions">
-        <button type="button" class="quiet" onClick=${() => app.desk.undo(r.editId)}>Undo</button>
+        <button type="button" class="quiet" onClick=${decide(() => app.desk.undo(r.editId))}>Undo</button>
         ${last?.found > 0 && html`<button type="button" class="quiet" onClick=${() => turnTo("checks")}>See ${last.found === 1 ? "the conflict" : "the conflicts"}</button>`}
         ${unread > 0 && (off || steps > 0) && html`<button type="button" class="quiet" onClick=${() => app.checks.go({ now: true })}>Read it now</button>`}
       </div>
@@ -349,7 +367,7 @@ function Places() {
       ${p.state === "working"
         ? html`<${Working}>Going through ${plural(p.words, "word")} for places this touches<//><p class="soft">Nothing is being rewritten. You’ll get a list to choose from.</p>
           <div class="actions"><button type="button" class="quiet" onClick=${app.desk.dropPlaces}>Stop</button><button type="button" class="quiet" onClick=${() => set({ places: { ...p, aside: true } })}>Do something else meanwhile</button></div>`
-        : html`<p class="trouble">${p.why}</p><div class="actions"><button type="button" class="primary" onClick=${() => app.desk.findPlaces(p.scope, p.idea)}>Try again</button><button type="button" class="quiet" onClick=${app.desk.dropPlaces}>Close</button></div>`}
+        : html`<p class="trouble">${p.why}</p><div class="actions"><button type="button" class="primary" onClick=${() => app.desk.findPlaces(p.scope, p.idea, p.docId)}>Try again</button><button type="button" class="quiet" onClick=${app.desk.dropPlaces}>Close</button></div>`}
     `;
   }
   if (!p.list.length) {

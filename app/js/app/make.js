@@ -63,11 +63,13 @@ export function makeApp({ ai, say = () => {}, start = {}, wait, settle } = {}) {
   const checks = makeChecks({ store, library, desk, say, settle });
   desk.after = checks.after;
   desk.before = checks.before;
+  const shelf = makeShelf({ store, library });
+  desk.open = shelf.open;
   return Object.assign(app, {
     library, desk, checks, replace,
     notebook: makeNotebook({ store, library, desk }),
     board: makeBoard({ store, library, desk, say }),
     lab: makeLab({ store, library, desk }),
-    shelf: makeShelf({ store, library }),
+    shelf,
   });
 }
